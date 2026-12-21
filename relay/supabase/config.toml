@@ -1,0 +1,6 @@
+# Reza PC Bridge relay function.
+# verify_jwt is off because the PC client authenticates with the rotating
+# one-time code (hashed server-side), not a Supabase JWT. The queue table
+# itself stays locked behind RLS with no policies.
+[functions.reza-bridge-relay]
+verify_jwt = false

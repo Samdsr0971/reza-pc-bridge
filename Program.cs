@@ -20,8 +20,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Local PC monitor and bridge for Reza")]
 [assembly: AssemblyCompany("Samdsr0971")]
 [assembly: AssemblyProduct("Reza PC Bridge")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
+[assembly: AssemblyFileVersion("1.2.1.0")]
 
 namespace RezaPcBridge
 {
@@ -68,7 +68,7 @@ namespace RezaPcBridge
 
         public MainForm()
         {
-            Text = "Reza PC Bridge  v1.2.0";
+            Text = "Reza PC Bridge  v1.2.1";
             Width = 1040; Height = 1060;
             MinimumSize = new Size(980, 980);
             StartPosition = FormStartPosition.CenterScreen;
@@ -82,7 +82,7 @@ namespace RezaPcBridge
 
             bridgeId = PermanentId();
             BuildLayout();
-            Log("Reza PC Bridge v1.2.0 started on " + Environment.MachineName + " IP " + LocalIp());
+            Log("Reza PC Bridge v1.2.1 started on " + Environment.MachineName + " IP " + LocalIp());
             RefreshAll();
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 2000;
@@ -206,7 +206,7 @@ namespace RezaPcBridge
             idLabel = AddLabel(connect, "Bridge ID: " + bridgeId, 16, 64, 300, 10, true, text);
             relayBox = new TextBox(); relayBox.Location = new Point(320, 62); relayBox.Size = new Size(420, 28);
             relayBox.BackColor = Color.FromArgb(13,16,21); relayBox.ForeColor = text;
-            relayBox.Text = "https://relay.example.com"; connect.Controls.Add(relayBox);
+            relayBox.Text = "https://lbkfmpxuiqyielsitslq.supabase.co/functions/v1/reza-bridge-relay"; connect.Controls.Add(relayBox);
             sessionLabel = AddLabel(connect, "No session", 756, 64, 200, 10, false, muted);
             Panel cmd = AddCard("RUN A COMMAND YOURSELF", 28, 498, 968, 168);
             commandBox = new TextBox();
