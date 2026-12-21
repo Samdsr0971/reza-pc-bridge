@@ -41,7 +41,7 @@ namespace RezaPcBridge
         Label cpuValue, ramValue, gpuValue, diskValue, netValue, statusLabel;
         ProgressBar cpuBar, ramBar;
         ListView processList;
-        TextBox commandBox, outputBox;
+        TextBox commandBox, outputBox, logBox;
         CheckBox startCheck, allowCommandsCheck;
         Button connectButton;
         Label connectLabel;
@@ -63,8 +63,8 @@ namespace RezaPcBridge
         public MainForm()
         {
             Text = "Reza PC Bridge  v1.1.1";
-            Width = 1040; Height = 820;
-            MinimumSize = new Size(980, 760);
+            Width = 1040; Height = 980;
+            MinimumSize = new Size(980, 900);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = back; ForeColor = text;
             Font = new Font("Segoe UI", 10f);
@@ -75,6 +75,7 @@ namespace RezaPcBridge
             try { cpuCounter = new PerformanceCounter("Processor", "% Processor Time", "_Total"); cpuCounter.NextValue(); } catch { }
 
             BuildLayout();
+            Log("Reza PC Bridge v1.1.1 started on " + Environment.MachineName + " IP " + LocalIp());
             RefreshAll();
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 2000;
@@ -207,6 +208,51 @@ namespace RezaPcBridge
             outputBox.BorderStyle = BorderStyle.FixedSingle; outputBox.Font = new Font("Consolas", 9.5f);
             outputBox.Text = "Type a command above, for example:  ipconfig   or   dir C:\\";
             cmd.Controls.Add(outputBox);
+
+            Panel logPanel = AddCard("LOG  -  Reza-PC-Bridge.log on Desktop", 28, 774, 968, 150);
+            logBox = new TextBox();
+            logBox.Location = new Point(16, 40); logBox.Size = new Size(760, 94);
+            logBox.Multiline = true; logBox.ReadOnly = true; logBox.ScrollBars = ScrollBars.Vertical;
+            logBox.BackColor = Color.FromArgb(13, 16, 21); logBox.ForeColor = Color.FromArgb(190, 230, 200);
+            logBox.BorderStyle = BorderStyle.FixedSingle; logBox.Font = new Font("Consolas", 9f);
+            logPanel.Controls.Add(logBox);
+            AddButton(logPanel, "Open Log File", 792, 40, 160, delegate { OpenLogFile(); });
+            AddButton(logPanel, "Clear Log View", 792, 88, 160, delegate { logBox.Clear(); });
+        }
+
+        string LogPath()
+        {
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Reza-PC-Bridge.log");
+        }
+
+        readonly object logLock = new object();
+        void Log(string message)
+        {
+            string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + message;
+            lock (logLock)
+            {
+                try { File.AppendAllText(LogPath(), line + "\r\n", Encoding.UTF8); } catch { }
+            }
+            try
+            {
+                if (logBox == null) return;
+                if (logBox.InvokeRequired)
+                    logBox.BeginInvoke((MethodInvoker)delegate { logBox.AppendText(line + "\r\n"); });
+                else
+                    logBox.AppendText(line + "\r\n");
+            }
+            catch { }
+        }
+
+        void OpenLogFile()
+        {
+            try
+            {
+                if (!File.Exists(LogPath())) File.WriteAllText(LogPath(), "", Encoding.UTF8);
+                Process.Start(LogPath());
+                Log("Log file opened: " + LogPath());
+            }
+            catch (Exception ex) { Log("ERROR open log: " + ex.Message); }
         }
 
         string QueryFirst(string query, string field, string fallback)
@@ -401,6 +447,7 @@ namespace RezaPcBridge
             string command = commandBox.Text.Trim();
             if (command.Length == 0) return;
             outputBox.Text = "Running: " + command + " ...";
+            Log("LOCAL COMMAND: " + command);
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string result;
@@ -420,7 +467,7 @@ namespace RezaPcBridge
                         if (result.Length == 0) result = "(no output, exit code " + p.ExitCode + ")";
                     }
                 }
-                catch (Exception ex) { result = ex.Message; }
+                catch (Exception ex) { result = ex.Message; Log("ERROR local command: " + ex.Message); }
                 BeginInvoke((MethodInvoker)delegate { outputBox.Text = result; });
             });
         }
@@ -478,6 +525,7 @@ namespace RezaPcBridge
                 connectButton.Text = "Disconnect";
                 connectLabel.Text = "IP: " + LocalIp() + ":8765   Code: " + connectCode;
                 outputBox.Text = "Connected on all interfaces. Give Muse this IP:port and code:\r\n" + LocalIp() + ":8765  Code: " + connectCode + "\r\nCommands allowed: " + (allowCommandsCheck.Checked ? "YES" : "NO");
+                Log("CONNECT listening http://+:8765/ IP " + LocalIp() + " commands " + (allowCommandsCheck.Checked ? "YES" : "NO"));
                 ThreadPool.QueueUserWorkItem(delegate { ListenLoop(); });
             }
             catch (Exception ex)
@@ -485,11 +533,13 @@ namespace RezaPcBridge
                 connected = false; connectCode = "";
                 connectLabel.Text = "Connect failed: " + ex.Message;
                 outputBox.Text = "Connect failed (try Run as administrator for LAN port): " + ex.Message;
+                Log("ERROR connect failed: " + ex.Message);
             }
         }
 
         void StopConnect()
         {
+            if (connected) Log("DISCONNECT");
             connected = false; connectCode = "";
             try { if (listener != null) listener.Stop(); } catch { }
             try { if (listener != null) listener.Close(); } catch { }
@@ -528,7 +578,8 @@ namespace RezaPcBridge
         void Handle(HttpListenerContext ctx)
         {
             string path = ctx.Request.Url.AbsolutePath.ToLowerInvariant();
-            if (!TokenOk(ctx.Request)) { Send(ctx.Response, 401, "text/plain", Encoding.UTF8.GetBytes("bad code")); return; }
+            Log("REQUEST " + path + " from " + ctx.Request.RemoteEndPoint);
+            if (!TokenOk(ctx.Request)) { Log("REJECTED bad code " + path); Send(ctx.Response, 401, "text/plain", Encoding.UTF8.GetBytes("bad code")); return; }
             if (path == "/status")
             {
                 string json = "{\"pc\":\"" + JsonEscape(Environment.MachineName) + "\",\"cpu\":\"" + JsonEscape(cpuName) + "\",\"gpu\":\"" + JsonEscape(gpuName) + "\",\"ram\":\"" + JsonEscape(ramValue.Text) + "\",\"disk\":\"" + JsonEscape(diskValue.Text) + "\",\"ip\":\"" + LocalIp() + "\"}";
@@ -550,14 +601,15 @@ namespace RezaPcBridge
                         bmp.Save(ms, ImageFormat.Png);
                         Send(ctx.Response, 200, "image/png", ms.ToArray());
                     }
-                } catch (Exception ex) { Send(ctx.Response, 500, "text/plain", Encoding.UTF8.GetBytes(ex.Message)); }
+                } catch (Exception ex) { Log("ERROR screenshot: " + ex.Message); Send(ctx.Response, 500, "text/plain", Encoding.UTF8.GetBytes(ex.Message)); }
             }
             else if (path == "/command")
             {
                 bool allowed = false;
                 try { Invoke((MethodInvoker)delegate { allowed = allowCommandsCheck.Checked; }); } catch { }
-                if (!allowed) { Send(ctx.Response, 403, "text/plain", Encoding.UTF8.GetBytes("Allow Commands is OFF")); return; }
+                if (!allowed) { Log("REJECTED command, Allow Commands OFF"); Send(ctx.Response, 403, "text/plain", Encoding.UTF8.GetBytes("Allow Commands is OFF")); return; }
                 string cmd = ctx.Request.QueryString["cmd"];
+                Log("REMOTE COMMAND: " + cmd);
                 if (string.IsNullOrEmpty(cmd)) { Send(ctx.Response, 400, "text/plain", Encoding.UTF8.GetBytes("missing cmd")); return; }
                 try {
                     ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c " + cmd);

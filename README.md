@@ -15,6 +15,7 @@ that already ships with Windows 11).
 - Run a command you type yourself and see the output
 - Export Report (plain text file)
 - Optional "Start with Windows" toggle, off by default
+- Log panel + `Reza-PC-Bridge.log` on Desktop: connect/disconnect, requests, commands, errors with timestamps; Open Log File button
 - Connect button (v1.1.1): listener binds all interfaces (http://+:8765/), shows the Tailscale IP (100.x) when present else LAN IP:8765 and a one-time code; local HTTP only while connected, token required for /status, /report, /screenshot; /command only if "Allow Commands" is checked (off by default). Disconnect stops it and invalidates the code.
 
 ## Privacy
