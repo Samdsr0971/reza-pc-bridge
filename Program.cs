@@ -13,6 +13,7 @@ using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Security.Cryptography;
+using System.Web;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -20,8 +21,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Local PC monitor and bridge for Reza")]
 [assembly: AssemblyCompany("Samdsr0971")]
 [assembly: AssemblyProduct("Reza PC Bridge")]
-[assembly: AssemblyVersion("1.1.1.0")]
-[assembly: AssemblyFileVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace RezaPcBridge
 {
@@ -42,7 +43,13 @@ namespace RezaPcBridge
         ProgressBar cpuBar, ramBar;
         ListView processList;
         TextBox commandBox, outputBox, logBox;
-        CheckBox startCheck, allowCommandsCheck;
+        CheckBox startCheck, allowCommandsCheck, relayCheck;
+        ComboBox profileBox;
+        TextBox relayBox;
+        Label idLabel, sessionLabel;
+        string bridgeId = "";
+        bool sessionAccepted;
+        volatile bool relayRunning;
         Button connectButton;
         Label connectLabel;
         HttpListener listener;
@@ -62,9 +69,9 @@ namespace RezaPcBridge
 
         public MainForm()
         {
-            Text = "Reza PC Bridge  v1.1.1";
-            Width = 1040; Height = 980;
-            MinimumSize = new Size(980, 900);
+            Text = "Reza PC Bridge  v1.2.0";
+            Width = 1040; Height = 1060;
+            MinimumSize = new Size(980, 980);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = back; ForeColor = text;
             Font = new Font("Segoe UI", 10f);
@@ -74,8 +81,9 @@ namespace RezaPcBridge
             gpuName = QueryFirst("SELECT Name FROM Win32_VideoController", "Name", gpuName);
             try { cpuCounter = new PerformanceCounter("Processor", "% Processor Time", "_Total"); cpuCounter.NextValue(); } catch { }
 
+            bridgeId = PermanentId();
             BuildLayout();
-            Log("Reza PC Bridge v1.1.1 started on " + Environment.MachineName + " IP " + LocalIp());
+            Log("Reza PC Bridge v1.2.0 started on " + Environment.MachineName + " IP " + LocalIp());
             RefreshAll();
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 2000;
@@ -184,15 +192,23 @@ namespace RezaPcBridge
             tools.Controls.Add(startCheck);
 
 
-            Panel connect = AddCard("CONNECT TO MUSE", 28, 682, 968, 76);
+            Panel connect = AddCard("CONNECT TO MUSE  -  accept prompt + permission profile", 28, 682, 968, 104);
             connectButton = AddButton(connect, "Connect", 16, 30, 170, delegate { ToggleConnect(); });
-            allowCommandsCheck = new CheckBox();
-            allowCommandsCheck.Text = "Allow Commands";
-            allowCommandsCheck.Location = new Point(202, 38); allowCommandsCheck.Size = new Size(180, 24);
-            allowCommandsCheck.ForeColor = text; allowCommandsCheck.BackColor = Color.Transparent;
-            allowCommandsCheck.Checked = false;
-            connect.Controls.Add(allowCommandsCheck);
-            connectLabel = AddLabel(connect, "Disconnected - press Connect to get a code", 392, 34, 560, 11, true, accent);
+            allowCommandsCheck = new CheckBox(); allowCommandsCheck.Visible = false; connect.Controls.Add(allowCommandsCheck);
+            profileBox = new ComboBox(); profileBox.Location = new Point(202, 34); profileBox.Size = new Size(150, 30);
+            profileBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            profileBox.Items.AddRange(new object[]{"View","Control","Files","Full"}); profileBox.SelectedIndex = 0;
+            connect.Controls.Add(profileBox);
+            relayCheck = new CheckBox(); relayCheck.Text = "Relay (outbound, works with NordVPN)";
+            relayCheck.Location = new Point(368, 38); relayCheck.Size = new Size(300, 24);
+            relayCheck.ForeColor = text; relayCheck.BackColor = Color.Transparent; relayCheck.Checked = true;
+            connect.Controls.Add(relayCheck);
+            connectLabel = AddLabel(connect, "Disconnected - press Connect to get a code", 680, 34, 280, 10, true, accent);
+            idLabel = AddLabel(connect, "Bridge ID: " + bridgeId, 16, 64, 300, 10, true, text);
+            relayBox = new TextBox(); relayBox.Location = new Point(320, 62); relayBox.Size = new Size(420, 28);
+            relayBox.BackColor = Color.FromArgb(13,16,21); relayBox.ForeColor = text;
+            relayBox.Text = "https://relay.example.com"; connect.Controls.Add(relayBox);
+            sessionLabel = AddLabel(connect, "No session", 756, 64, 200, 10, false, muted);
             Panel cmd = AddCard("RUN A COMMAND YOURSELF", 28, 498, 968, 168);
             commandBox = new TextBox();
             commandBox.Location = new Point(16, 40); commandBox.Size = new Size(780, 34);
@@ -209,7 +225,7 @@ namespace RezaPcBridge
             outputBox.Text = "Type a command above, for example:  ipconfig   or   dir C:\\";
             cmd.Controls.Add(outputBox);
 
-            Panel logPanel = AddCard("LOG  -  Reza-PC-Bridge.log on Desktop", 28, 774, 968, 150);
+            Panel logPanel = AddCard("LOG  -  Reza-PC-Bridge.log on Desktop", 28, 802, 968, 150);
             logBox = new TextBox();
             logBox.Location = new Point(16, 40); logBox.Size = new Size(760, 94);
             logBox.Multiline = true; logBox.ReadOnly = true; logBox.ScrollBars = ScrollBars.Vertical;
@@ -505,6 +521,84 @@ namespace RezaPcBridge
         }
 
 
+
+        string PermanentId()
+        {
+            try {
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(@"Software\RezaPcBridge")) {
+                    object v = k.GetValue("BridgeId");
+                    if (v != null && v.ToString().Length > 4) return v.ToString();
+                    string id = "REZA-PC-" + NewCode().Substring(0, 6);
+                    k.SetValue("BridgeId", id); return id;
+                }
+            } catch { return "REZA-PC-LOCAL"; }
+        }
+        string Profile() { string p="View"; try{ Invoke((MethodInvoker)delegate{ p=profileBox.SelectedItem.ToString(); }); }catch{} return p; }
+        bool Can(string need) { string p=Profile(); if(p=="Full") return true; if(need=="View") return true; return p==need; }
+        bool AcceptSession(string via)
+        {
+            if (sessionAccepted) return true;
+            bool ok=false;
+            try { Invoke((MethodInvoker)delegate{
+                DialogResult r = MessageBox.Show("Muse wants to connect via "+via+"\r\nBridge ID: "+bridgeId+"\r\nProfile: "+Profile()+"\r\n\r\nAccept this session?", "Reza PC Bridge - Accept?", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                ok = (r==DialogResult.Yes);
+                sessionLabel.Text = ok ? "Session accepted ("+Profile()+")" : "Session rejected";
+            }); } catch {}
+            sessionAccepted = ok;
+            Log(ok ? "SESSION ACCEPTED via "+via+" profile "+Profile() : "SESSION REJECTED via "+via);
+            return ok;
+        }
+        byte[] Dispatch(string path, string query, byte[] body, out int status, out string type)
+        {
+            status=200; type="text/plain; charset=utf-8";
+            System.Collections.Specialized.NameValueCollection q = HttpUtility.ParseQueryString(query ?? "");
+            if (path=="/status") { type="application/json"; return Encoding.UTF8.GetBytes("{\"id\":\""+bridgeId+"\",\"profile\":\""+Profile()+"\",\"pc\":\""+JsonEscape(Environment.MachineName)+"\",\"cpu\":\""+JsonEscape(cpuName)+"\",\"gpu\":\""+JsonEscape(gpuName)+"\",\"ram\":\""+JsonEscape(ramValue.Text)+"\",\"disk\":\""+JsonEscape(diskValue.Text)+"\",\"ip\":\""+LocalIp()+"\"}"); }
+            if (path=="/report") { string r=""; try{Invoke((MethodInvoker)delegate{r=ReportText();});}catch{r="unavailable";} return Encoding.UTF8.GetBytes(r); }
+            if (path=="/screenshot") { type="image/png"; Rectangle b=Screen.PrimaryScreen.Bounds; using(Bitmap bmp=new Bitmap(b.Width,b.Height)) using(MemoryStream ms=new MemoryStream()){ using(Graphics g=Graphics.FromImage(bmp)) g.CopyFromScreen(b.Location,Point.Empty,b.Size); bmp.Save(ms,ImageFormat.Png); return ms.ToArray(); } }
+            if (path=="/command") {
+                if(!Can("Control")){status=403;Log("REJECTED command profile "+Profile());return Encoding.UTF8.GetBytes("Profile does not allow commands");}
+                string cmd=q["cmd"]; Log("REMOTE COMMAND: "+cmd);
+                if(string.IsNullOrEmpty(cmd)){status=400;return Encoding.UTF8.GetBytes("missing cmd");}
+                ProcessStartInfo psi=new ProcessStartInfo("cmd.exe","/c "+cmd); psi.UseShellExecute=false; psi.RedirectStandardOutput=true; psi.RedirectStandardError=true; psi.CreateNoWindow=true;
+                using(Process pr=Process.Start(psi)){ string o=pr.StandardOutput.ReadToEnd()+pr.StandardError.ReadToEnd(); pr.WaitForExit(); return Encoding.UTF8.GetBytes(o); }
+            }
+            if (path=="/files" || path=="/file" || path=="/upload" || path=="/clipboard") {
+                if(!Can("Files")){status=403;Log("REJECTED files profile "+Profile());return Encoding.UTF8.GetBytes("Profile does not allow files");}
+                if(path=="/clipboard") { string t=""; try{Invoke((MethodInvoker)delegate{ if(body!=null&&body.Length>0) Clipboard.SetText(Encoding.UTF8.GetString(body)); t=Clipboard.GetText(); });}catch(Exception ex){status=500;t=ex.Message;} Log("CLIPBOARD "+(body!=null&&body.Length>0?"set":"get")); return Encoding.UTF8.GetBytes(t); }
+                string fp=q["path"]; if(string.IsNullOrEmpty(fp)){status=400;return Encoding.UTF8.GetBytes("missing path");}
+                if(path=="/files"){ StringBuilder sb=new StringBuilder(); foreach(string e in Directory.GetFileSystemEntries(fp)) sb.AppendLine(e); Log("FILES LIST "+fp); return Encoding.UTF8.GetBytes(sb.ToString()); }
+                if(path=="/file"){ Log("FILE DOWNLOAD "+fp); type="application/octet-stream"; return File.ReadAllBytes(fp); }
+                File.WriteAllBytes(fp, body ?? new byte[0]); Log("FILE UPLOAD "+fp+" "+(body==null?0:body.Length)+" bytes"); return Encoding.UTF8.GetBytes("uploaded");
+            }
+            status=404; return Encoding.UTF8.GetBytes("not found");
+        }
+        void RelayLoop()
+        {
+            string baseUrl=""; try{Invoke((MethodInvoker)delegate{baseUrl=relayBox.Text.Trim().TrimEnd('/');});}catch{}
+            if(!(baseUrl.StartsWith("https://") || baseUrl.StartsWith("http://localhost") || baseUrl.StartsWith("http://127.0.0.1"))) { Log("RELAY refused: HTTPS relay URL required"); return; }
+            Log("RELAY outbound polling "+baseUrl+" id "+bridgeId);
+            while(relayRunning && connected) {
+                try {
+                    using(WebClient wc=new WebClient()) {
+                        wc.Headers["X-Bridge-Code"]=connectCode; wc.Headers["X-Bridge-Id"]=bridgeId;
+                        string json=wc.DownloadString(baseUrl+"/bridge/poll?id="+Uri.EscapeDataString(bridgeId));
+                        if(!string.IsNullOrWhiteSpace(json) && json.Trim()!="null") {
+                            // minimal JSON fields: id, path, query, bodyBase64
+                            string reqId=JsonField(json,"id"), path=JsonField(json,"path"), query=JsonField(json,"query"), b64=JsonField(json,"bodyBase64");
+                            Log("RELAY REQUEST "+path);
+                            int st; string tp; byte[] result;
+                            if(!AcceptSession("Relay")){ st=403; tp="text/plain"; result=Encoding.UTF8.GetBytes("rejected by Reza"); }
+                            else result=Dispatch(path,query,string.IsNullOrEmpty(b64)?null:Convert.FromBase64String(b64),out st,out tp);
+                            using(WebClient up=new WebClient()){ up.Headers["X-Bridge-Code"]=connectCode; up.Headers["X-Bridge-Id"]=bridgeId; up.Headers["Content-Type"]=tp; up.UploadData(baseUrl+"/bridge/result?id="+Uri.EscapeDataString(bridgeId)+"&req="+Uri.EscapeDataString(reqId)+"&status="+st,"POST",result); }
+                        }
+                    }
+                } catch(WebException) { Thread.Sleep(3000); } catch(Exception ex){ Log("RELAY error: "+ex.Message); Thread.Sleep(3000); }
+                Thread.Sleep(1000);
+            }
+            Log("RELAY stopped");
+        }
+        string JsonField(string json,string name){ string key="\""+name+"\""; int i=json.IndexOf(key); if(i<0) return ""; i=json.IndexOf(':',i); if(i<0) return ""; i++; while(i<json.Length && char.IsWhiteSpace(json[i])) i++; if(i>=json.Length||json[i]!='"') return ""; StringBuilder sb=new StringBuilder(); for(i++;i<json.Length;i++){ if(json[i]=='\\'&&i+1<json.Length){i++; sb.Append(json[i]=='n'?'\n':json[i]);} else if(json[i]=='"') break; else sb.Append(json[i]); } return sb.ToString(); }
+
         string NewCode()
         {
             byte[] b = new byte[6];
@@ -521,16 +615,17 @@ namespace RezaPcBridge
                 listener = new HttpListener();
                 listener.Prefixes.Add("http://+:8765/");
                 listener.Start();
-                connected = true;
+                connected = true; sessionAccepted=false;
                 connectButton.Text = "Disconnect";
-                connectLabel.Text = "IP: " + LocalIp() + ":8765   Code: " + connectCode;
-                outputBox.Text = "Connected on all interfaces. Give Muse this IP:port and code:\r\n" + LocalIp() + ":8765  Code: " + connectCode + "\r\nCommands allowed: " + (allowCommandsCheck.Checked ? "YES" : "NO");
-                Log("CONNECT listening http://+:8765/ IP " + LocalIp() + " commands " + (allowCommandsCheck.Checked ? "YES" : "NO"));
+                connectLabel.Text = bridgeId + "  Code: " + connectCode;
+                outputBox.Text = "Give Muse this ID and code:\r\n" + bridgeId + "  Code: " + connectCode + "\r\nProfile: " + Profile() + "  Direct: " + LocalIp() + ":8765  Relay outbound: " + (relayCheck.Checked ? "YES" : "NO");
+                Log("CONNECT id "+bridgeId+" profile "+Profile()+" direct http://+:8765/ IP " + LocalIp()); if(relayCheck.Checked){ relayRunning=true; ThreadPool.QueueUserWorkItem(delegate{RelayLoop();}); }
                 ThreadPool.QueueUserWorkItem(delegate { ListenLoop(); });
             }
             catch (Exception ex)
             {
-                connected = false; connectCode = "";
+                if (relayCheck.Checked) { connected=true; sessionAccepted=false; connectButton.Text="Disconnect"; connectLabel.Text=bridgeId+"  Code: "+connectCode; Log("DIRECT listener failed ("+ex.Message+") - relay-only mode"); relayRunning=true; ThreadPool.QueueUserWorkItem(delegate{RelayLoop();}); return; }
+                connected = false; relayRunning=false; sessionAccepted=false; connectCode = "";
                 connectLabel.Text = "Connect failed: " + ex.Message;
                 outputBox.Text = "Connect failed (try Run as administrator for LAN port): " + ex.Message;
                 Log("ERROR connect failed: " + ex.Message);
@@ -540,7 +635,8 @@ namespace RezaPcBridge
         void StopConnect()
         {
             if (connected) Log("DISCONNECT");
-            connected = false; connectCode = "";
+            connected = false; relayRunning=false; sessionAccepted=false; connectCode = "";
+            try{ sessionLabel.Text="No session"; }catch{}
             try { if (listener != null) listener.Stop(); } catch { }
             try { if (listener != null) listener.Close(); } catch { }
             listener = null;
@@ -580,48 +676,13 @@ namespace RezaPcBridge
             string path = ctx.Request.Url.AbsolutePath.ToLowerInvariant();
             Log("REQUEST " + path + " from " + ctx.Request.RemoteEndPoint);
             if (!TokenOk(ctx.Request)) { Log("REJECTED bad code " + path); Send(ctx.Response, 401, "text/plain", Encoding.UTF8.GetBytes("bad code")); return; }
-            if (path == "/status")
-            {
-                string json = "{\"pc\":\"" + JsonEscape(Environment.MachineName) + "\",\"cpu\":\"" + JsonEscape(cpuName) + "\",\"gpu\":\"" + JsonEscape(gpuName) + "\",\"ram\":\"" + JsonEscape(ramValue.Text) + "\",\"disk\":\"" + JsonEscape(diskValue.Text) + "\",\"ip\":\"" + LocalIp() + "\"}";
-                Send(ctx.Response, 200, "application/json", Encoding.UTF8.GetBytes(json));
-            }
-            else if (path == "/report")
-            {
-                string report = "";
-                try { Invoke((MethodInvoker)delegate { report = ReportText(); }); } catch { report = "report unavailable"; }
-                Send(ctx.Response, 200, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(report));
-            }
-            else if (path == "/screenshot")
-            {
-                try {
-                    Rectangle bounds = Screen.PrimaryScreen.Bounds;
-                    using (Bitmap bmp = new Bitmap(bounds.Width, bounds.Height))
-                    using (MemoryStream ms = new MemoryStream()) {
-                        using (Graphics g = Graphics.FromImage(bmp)) g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
-                        bmp.Save(ms, ImageFormat.Png);
-                        Send(ctx.Response, 200, "image/png", ms.ToArray());
-                    }
-                } catch (Exception ex) { Log("ERROR screenshot: " + ex.Message); Send(ctx.Response, 500, "text/plain", Encoding.UTF8.GetBytes(ex.Message)); }
-            }
-            else if (path == "/command")
-            {
-                bool allowed = false;
-                try { Invoke((MethodInvoker)delegate { allowed = allowCommandsCheck.Checked; }); } catch { }
-                if (!allowed) { Log("REJECTED command, Allow Commands OFF"); Send(ctx.Response, 403, "text/plain", Encoding.UTF8.GetBytes("Allow Commands is OFF")); return; }
-                string cmd = ctx.Request.QueryString["cmd"];
-                Log("REMOTE COMMAND: " + cmd);
-                if (string.IsNullOrEmpty(cmd)) { Send(ctx.Response, 400, "text/plain", Encoding.UTF8.GetBytes("missing cmd")); return; }
-                try {
-                    ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c " + cmd);
-                    psi.UseShellExecute = false; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.CreateNoWindow = true;
-                    using (Process pr = Process.Start(psi)) {
-                        string outText = pr.StandardOutput.ReadToEnd() + pr.StandardError.ReadToEnd();
-                        pr.WaitForExit();
-                        Send(ctx.Response, 200, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(outText));
-                    }
-                } catch (Exception ex) { Send(ctx.Response, 500, "text/plain", Encoding.UTF8.GetBytes(ex.Message)); }
-            }
-            else Send(ctx.Response, 404, "text/plain", Encoding.UTF8.GetBytes("not found"));
+            if (!AcceptSession("Direct/Tailscale")) { Send(ctx.Response, 403, "text/plain", Encoding.UTF8.GetBytes("rejected by Reza")); return; }
+            try {
+                byte[] body=null;
+                if (ctx.Request.HasEntityBody) using(MemoryStream ms=new MemoryStream()){ ctx.Request.InputStream.CopyTo(ms); body=ms.ToArray(); }
+                int st; string tp; byte[] data=Dispatch(path, ctx.Request.Url.Query.TrimStart('?'), body, out st, out tp);
+                Send(ctx.Response, st, tp, data);
+            } catch(Exception ex){ Log("ERROR handle "+path+": "+ex.Message); Send(ctx.Response,500,"text/plain",Encoding.UTF8.GetBytes(ex.Message)); }
         }
 
         bool IsAutoStartOn()

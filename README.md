@@ -29,3 +29,24 @@ on the local network. Disconnect stops the listener.
 GitHub Actions compiles `Program.cs` with the Windows C# compiler and
 publishes `RezaPcBridge.exe` as an artifact and, on a version tag, as a
 Release asset.
+
+
+## v1.2.0 - AnyDesk-style ideas (clean-room)
+
+- Permanent Bridge ID (`REZA-PC-xxxx`, stored in HKCU\Software\RezaPcBridge) + rotating session code on every Connect.
+- Accept prompt: first request of a session pops up on Reza's PC - Accept/Reject, with the chosen profile. Nothing runs before Accept.
+- Permission profiles: **View** (status/report/screenshot), **Control** (+ /command), **Files** (+ /files /file /upload /clipboard), **Full** (all). Default View.
+- Outbound relay mode (works with NordVPN on): the PC dials OUT over HTTPS and polls a relay, so no inbound port/firewall/NAT is needed - this is why AnyDesk works behind VPN. If the direct listener fails, relay-only mode still starts.
+- Log panel + Desktop `Reza-PC-Bridge.log`: connect, accept/reject, every request, commands, file transfers, relay errors. The code itself is never logged.
+
+### Relay protocol (server side still to deploy)
+
+The client is implemented; a relay server must be deployed before relay mode can connect end-to-end. Protocol:
+
+- `GET {relay}/bridge/poll?id=REZA-PC-xxxx` with headers `X-Bridge-Id`, `X-Bridge-Code` -> `204`/empty, or JSON `{"id":"req1","path":"/status","query":"","bodyBase64":""}`
+- `POST {relay}/bridge/result?id=REZA-PC-xxxx&req=req1&status=200` with same headers, body = raw result bytes.
+- Muse side enqueues a request for an ID+code and waits for the result. Relay must be HTTPS (client refuses plain HTTP except localhost).
+
+### Why not Supabase `disng` directly?
+
+The free Supabase project's publishable key is public by design. A command queue readable/writable with that key would let anyone who extracts it inject commands to Reza's PC - the rotating code + Accept prompt reduce but do not remove that risk if the queue itself is open. Safe Supabase route: a table with RLS denying anon access + an Edge Function holding the service key that verifies the rotating code (hashed) before enqueue/poll. That needs dashboard/SQL access to create, so it is documented here rather than hard-coding the publishable key into a command channel. Until then, direct/Tailscale mode works as in v1.1.1 (NordVPN off), and relay mode works against any HTTPS server implementing the protocol above.
