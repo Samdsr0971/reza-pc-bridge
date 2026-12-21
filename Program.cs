@@ -13,7 +13,6 @@ using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Security.Cryptography;
-using System.Web;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -551,7 +550,8 @@ namespace RezaPcBridge
         byte[] Dispatch(string path, string query, byte[] body, out int status, out string type)
         {
             status=200; type="text/plain; charset=utf-8";
-            System.Collections.Specialized.NameValueCollection q = HttpUtility.ParseQueryString(query ?? "");
+            System.Collections.Specialized.NameValueCollection q = new System.Collections.Specialized.NameValueCollection();
+            foreach(string pair in (query ?? "").Split('&')) { if(pair.Length==0) continue; int eq=pair.IndexOf('='); string k=eq<0?pair:pair.Substring(0,eq); string v=eq<0?"":pair.Substring(eq+1); q[Uri.UnescapeDataString(k.Replace("+"," "))]=Uri.UnescapeDataString(v.Replace("+"," ")); }
             if (path=="/status") { type="application/json"; return Encoding.UTF8.GetBytes("{\"id\":\""+bridgeId+"\",\"profile\":\""+Profile()+"\",\"pc\":\""+JsonEscape(Environment.MachineName)+"\",\"cpu\":\""+JsonEscape(cpuName)+"\",\"gpu\":\""+JsonEscape(gpuName)+"\",\"ram\":\""+JsonEscape(ramValue.Text)+"\",\"disk\":\""+JsonEscape(diskValue.Text)+"\",\"ip\":\""+LocalIp()+"\"}"); }
             if (path=="/report") { string r=""; try{Invoke((MethodInvoker)delegate{r=ReportText();});}catch{r="unavailable";} return Encoding.UTF8.GetBytes(r); }
             if (path=="/screenshot") { type="image/png"; Rectangle b=Screen.PrimaryScreen.Bounds; using(Bitmap bmp=new Bitmap(b.Width,b.Height)) using(MemoryStream ms=new MemoryStream()){ using(Graphics g=Graphics.FromImage(bmp)) g.CopyFromScreen(b.Location,Point.Empty,b.Size); bmp.Save(ms,ImageFormat.Png); return ms.ToArray(); } }
