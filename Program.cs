@@ -513,7 +513,7 @@ namespace RezaPcBridge
             }
         }
 
-        string JsonEscape(string v) { return v.Replace("\\", "\\\"\).Replace("\"", "\\\"").Replace("\r", " ").Replace("\n", " "); }
+        string JsonEscape(string v) { return v.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", " ").Replace("\n", " "); }
 
         void Handle(HttpListenerContext ctx)
         {
