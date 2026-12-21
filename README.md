@@ -15,11 +15,13 @@ that already ships with Windows 11).
 - Run a command you type yourself and see the output
 - Export Report (plain text file)
 - Optional "Start with Windows" toggle, off by default
+- Connect button (v1.1.0): shows IP:8765 and a one-time code; local HTTP only while connected, token required for /status, /report, /screenshot; /command only if "Allow Commands" is checked (off by default). Disconnect stops it and invalidates the code.
 
 ## Privacy
 
-Visible window only. No stealth, no hidden mode, and it sends no data
-anywhere. Everything stays on the PC.
+Visible window only. No stealth, no hidden mode. Nothing listens until
+Reza presses Connect; then only requests with the shown code are answered
+on the local network. Disconnect stops the listener.
 
 ## Build
 

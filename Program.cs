@@ -12,6 +12,7 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Text;
 using System.Threading;
+using System.Security.Cryptography;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -19,8 +20,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Local PC monitor and bridge for Reza")]
 [assembly: AssemblyCompany("Samdsr0971")]
 [assembly: AssemblyProduct("Reza PC Bridge")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace RezaPcBridge
 {
@@ -41,7 +42,12 @@ namespace RezaPcBridge
         ProgressBar cpuBar, ramBar;
         ListView processList;
         TextBox commandBox, outputBox;
-        CheckBox startCheck;
+        CheckBox startCheck, allowCommandsCheck;
+        Button connectButton;
+        Label connectLabel;
+        HttpListener listener;
+        string connectCode = "";
+        bool connected;
         System.Windows.Forms.Timer timer;
         PerformanceCounter cpuCounter;
         string cpuName = "Unknown CPU";
@@ -56,9 +62,9 @@ namespace RezaPcBridge
 
         public MainForm()
         {
-            Text = "Reza PC Bridge  v1.0.0";
-            Width = 980; Height = 720;
-            MinimumSize = new Size(860, 620);
+            Text = "Reza PC Bridge  v1.1.0";
+            Width = 1040; Height = 820;
+            MinimumSize = new Size(980, 760);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = back; ForeColor = text;
             Font = new Font("Segoe UI", 10f);
@@ -74,6 +80,7 @@ namespace RezaPcBridge
             timer.Interval = 2000;
             timer.Tick += delegate { RefreshAll(); };
             timer.Start();
+            FormClosing += delegate { StopConnect(); };
         }
 
         Icon MakeIcon()
@@ -103,7 +110,7 @@ namespace RezaPcBridge
         Label AddLabel(Control parent, string value, int x, int y, int w, float size, bool bold, Color color)
         {
             Label l = new Label();
-            l.Text = value; l.Location = new Point(x, y); l.Size = new Size(w, 28);
+            l.Text = value; l.Location = new Point(x, y); l.Size = new Size(w, size > 18 ? 44 : 30); l.AutoEllipsis = false;
             l.Font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular);
             l.ForeColor = color; l.BackColor = Color.Transparent;
             parent.Controls.Add(l);
@@ -136,59 +143,69 @@ namespace RezaPcBridge
         {
             AddLabel(this, "Reza PC Bridge", 28, 18, 420, 24, true, text);
             AddLabel(this, "Local only  •  visible window  •  nothing is sent anywhere", 30, 58, 560, 10, false, muted);
-            statusLabel = AddLabel(this, "Ready", 720, 28, 220, 10, true, accent);
+            statusLabel = AddLabel(this, "Ready", 760, 28, 240, 10, true, accent);
             statusLabel.TextAlign = ContentAlignment.MiddleRight;
 
-            Panel cpu = AddCard("CPU", 28, 96, 440, 118);
-            cpuValue = AddLabel(cpu, cpuName, 16, 40, 408, 11, true, text);
-            cpuBar = new ProgressBar(); cpuBar.Location = new Point(16, 78); cpuBar.Size = new Size(408, 18);
+            Panel cpu = AddCard("CPU", 28, 96, 472, 128);
+            cpuValue = AddLabel(cpu, cpuName, 16, 38, 440, 11, true, text); cpuValue.Height = 48;
+            cpuBar = new ProgressBar(); cpuBar.Location = new Point(16, 92); cpuBar.Size = new Size(440, 18);
             cpu.Controls.Add(cpuBar);
 
-            Panel ram = AddCard("MEMORY", 492, 96, 440, 118);
-            ramValue = AddLabel(ram, "-", 16, 40, 408, 11, true, text);
-            ramBar = new ProgressBar(); ramBar.Location = new Point(16, 78); ramBar.Size = new Size(408, 18);
+            Panel ram = AddCard("MEMORY", 524, 96, 472, 128);
+            ramValue = AddLabel(ram, "-", 16, 40, 440, 11, true, text);
+            ramBar = new ProgressBar(); ramBar.Location = new Point(16, 92); ramBar.Size = new Size(440, 18);
             ram.Controls.Add(ramBar);
 
-            Panel gpu = AddCard("GPU / DISK / NETWORK", 28, 230, 440, 150);
-            gpuValue = AddLabel(gpu, gpuName, 16, 42, 408, 10, false, text);
-            diskValue = AddLabel(gpu, "-", 16, 76, 408, 10, false, text);
-            netValue = AddLabel(gpu, "-", 16, 110, 408, 10, false, text);
+            Panel gpu = AddCard("GPU / DISK / NETWORK", 28, 240, 472, 150);
+            gpuValue = AddLabel(gpu, gpuName, 16, 42, 440, 10, false, text);
+            diskValue = AddLabel(gpu, "-", 16, 76, 440, 10, false, text);
+            netValue = AddLabel(gpu, "-", 16, 110, 440, 10, false, text);
 
-            Panel proc = AddCard("TOP PROCESSES", 492, 230, 440, 150);
+            Panel proc = AddCard("TOP PROCESSES", 524, 240, 472, 150);
             processList = new ListView();
-            processList.Location = new Point(12, 40); processList.Size = new Size(416, 98);
+            processList.Location = new Point(12, 40); processList.Size = new Size(448, 98);
             processList.View = View.Details; processList.FullRowSelect = true;
             processList.BackColor = card; processList.ForeColor = text; processList.BorderStyle = BorderStyle.None;
-            processList.Columns.Add("Process", 250); processList.Columns.Add("RAM", 90); processList.Columns.Add("PID", 70);
+            processList.Columns.Add("Process", 260); processList.Columns.Add("RAM", 95); processList.Columns.Add("PID", 75);
             proc.Controls.Add(processList);
 
-            Panel tools = AddCard("TOOLS", 28, 396, 904, 76);
+            Panel tools = AddCard("TOOLS", 28, 406, 968, 76);
             AddButton(tools, "Screenshot PNG", 16, 30, 170, delegate { TakeScreenshot(); });
             AddButton(tools, "Open File Info", 198, 30, 170, delegate { PickFile(); });
             AddButton(tools, "Open Folder Info", 380, 30, 180, delegate { PickFolder(); });
             AddButton(tools, "Export Report", 572, 30, 170, delegate { ExportReport(); });
             startCheck = new CheckBox();
             startCheck.Text = "Start with Windows";
-            startCheck.Location = new Point(756, 38); startCheck.Size = new Size(140, 24);
+            startCheck.Location = new Point(760, 38); startCheck.Size = new Size(200, 24);
             startCheck.ForeColor = text; startCheck.BackColor = Color.Transparent;
             startCheck.Checked = IsAutoStartOn();
             startCheck.CheckedChanged += delegate { SetAutoStart(startCheck.Checked); };
             tools.Controls.Add(startCheck);
 
-            Panel cmd = AddCard("RUN A COMMAND YOURSELF", 28, 488, 904, 168);
+
+            Panel connect = AddCard("CONNECT TO MUSE", 28, 682, 968, 76);
+            connectButton = AddButton(connect, "Connect", 16, 30, 170, delegate { ToggleConnect(); });
+            allowCommandsCheck = new CheckBox();
+            allowCommandsCheck.Text = "Allow Commands";
+            allowCommandsCheck.Location = new Point(202, 38); allowCommandsCheck.Size = new Size(180, 24);
+            allowCommandsCheck.ForeColor = text; allowCommandsCheck.BackColor = Color.Transparent;
+            allowCommandsCheck.Checked = false;
+            connect.Controls.Add(allowCommandsCheck);
+            connectLabel = AddLabel(connect, "Disconnected - press Connect to get a code", 392, 34, 560, 11, true, accent);
+            Panel cmd = AddCard("RUN A COMMAND YOURSELF", 28, 498, 968, 168);
             commandBox = new TextBox();
-            commandBox.Location = new Point(16, 40); commandBox.Size = new Size(720, 34);
+            commandBox.Location = new Point(16, 40); commandBox.Size = new Size(780, 34);
             commandBox.BackColor = Color.FromArgb(13, 16, 21); commandBox.ForeColor = text;
             commandBox.BorderStyle = BorderStyle.FixedSingle; commandBox.Font = new Font("Consolas", 11f);
             commandBox.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { RunCommand(); e.SuppressKeyPress = true; } };
             cmd.Controls.Add(commandBox);
-            AddButton(cmd, "Run", 748, 38, 140, delegate { RunCommand(); });
+            AddButton(cmd, "Run", 812, 38, 140, delegate { RunCommand(); });
             outputBox = new TextBox();
-            outputBox.Location = new Point(16, 84); outputBox.Size = new Size(872, 68);
+            outputBox.Location = new Point(16, 84); outputBox.Size = new Size(936, 68);
             outputBox.Multiline = true; outputBox.ReadOnly = true; outputBox.ScrollBars = ScrollBars.Vertical;
             outputBox.BackColor = Color.FromArgb(13, 16, 21); outputBox.ForeColor = Color.FromArgb(190, 230, 200);
             outputBox.BorderStyle = BorderStyle.FixedSingle; outputBox.Font = new Font("Consolas", 9.5f);
-            outputBox.Text = "Type a command above, for example:  ipconfig   or   dir C:\\";
+            outputBox.Text = "Type a command above, for example:  ipconfig   or   dir C:\";
             cmd.Controls.Add(outputBox);
         }
 
@@ -428,6 +445,121 @@ namespace RezaPcBridge
                 File.WriteAllText(dlg.FileName, ReportText(), Encoding.UTF8);
                 outputBox.Text = "Report saved:\r\n" + dlg.FileName;
             }
+        }
+
+
+        string NewCode()
+        {
+            byte[] b = new byte[6];
+            using (RNGCryptoServiceProvider rng = new RNGCryptoServiceProvider()) rng.GetBytes(b);
+            return BitConverter.ToString(b).Replace("-", "");
+        }
+
+        void ToggleConnect()
+        {
+            if (connected) { StopConnect(); return; }
+            try
+            {
+                connectCode = NewCode();
+                listener = new HttpListener();
+                listener.Prefixes.Add("http://+:8765/");
+                listener.Start();
+                connected = true;
+                connectButton.Text = "Disconnect";
+                connectLabel.Text = "IP: " + LocalIp() + ":8765   Code: " + connectCode;
+                outputBox.Text = "Connected. Give Muse this IP:port and code:\r\n" + LocalIp() + ":8765  Code: " + connectCode + "\r\nCommands allowed: " + (allowCommandsCheck.Checked ? "YES" : "NO");
+                ThreadPool.QueueUserWorkItem(delegate { ListenLoop(); });
+            }
+            catch (Exception ex)
+            {
+                connected = false; connectCode = "";
+                connectLabel.Text = "Connect failed: " + ex.Message;
+                outputBox.Text = "Connect failed (try Run as administrator for LAN port): " + ex.Message;
+            }
+        }
+
+        void StopConnect()
+        {
+            connected = false; connectCode = "";
+            try { if (listener != null) listener.Stop(); } catch { }
+            try { if (listener != null) listener.Close(); } catch { }
+            listener = null;
+            connectButton.Text = "Connect";
+            connectLabel.Text = "Disconnected - press Connect to get a code";
+        }
+
+        bool TokenOk(HttpListenerRequest req)
+        {
+            string t = req.Headers["X-Bridge-Code"];
+            if (string.IsNullOrEmpty(t)) t = req.QueryString["code"];
+            return connected && !string.IsNullOrEmpty(connectCode) && t == connectCode;
+        }
+
+        void Send(HttpListenerResponse res, int status, string type, byte[] data)
+        {
+            try {
+                res.StatusCode = status; res.ContentType = type; res.ContentLength64 = data.Length;
+                res.OutputStream.Write(data, 0, data.Length);
+            } catch { } finally { try { res.OutputStream.Close(); } catch { } }
+        }
+
+        void ListenLoop()
+        {
+            while (connected && listener != null && listener.IsListening)
+            {
+                HttpListenerContext ctx;
+                try { ctx = listener.GetContext(); } catch { break; }
+                ThreadPool.QueueUserWorkItem(delegate { Handle(ctx); });
+            }
+        }
+
+        string JsonEscape(string v) { return v.Replace("\", "\\\").Replace("\"", "\\"").Replace("\r", " ").Replace("\n", " "); }
+
+        void Handle(HttpListenerContext ctx)
+        {
+            string path = ctx.Request.Url.AbsolutePath.ToLowerInvariant();
+            if (!TokenOk(ctx.Request)) { Send(ctx.Response, 401, "text/plain", Encoding.UTF8.GetBytes("bad code")); return; }
+            if (path == "/status")
+            {
+                string json = "{\"pc\":\"" + JsonEscape(Environment.MachineName) + "\",\"cpu\":\"" + JsonEscape(cpuName) + "\",\"gpu\":\"" + JsonEscape(gpuName) + "\",\"ram\":\"" + JsonEscape(ramValue.Text) + "\",\"disk\":\"" + JsonEscape(diskValue.Text) + "\",\"ip\":\"" + LocalIp() + "\"}";
+                Send(ctx.Response, 200, "application/json", Encoding.UTF8.GetBytes(json));
+            }
+            else if (path == "/report")
+            {
+                string report = "";
+                try { Invoke((MethodInvoker)delegate { report = ReportText(); }); } catch { report = "report unavailable"; }
+                Send(ctx.Response, 200, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(report));
+            }
+            else if (path == "/screenshot")
+            {
+                try {
+                    Rectangle bounds = Screen.PrimaryScreen.Bounds;
+                    using (Bitmap bmp = new Bitmap(bounds.Width, bounds.Height))
+                    using (MemoryStream ms = new MemoryStream()) {
+                        using (Graphics g = Graphics.FromImage(bmp)) g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
+                        bmp.Save(ms, ImageFormat.Png);
+                        Send(ctx.Response, 200, "image/png", ms.ToArray());
+                    }
+                } catch (Exception ex) { Send(ctx.Response, 500, "text/plain", Encoding.UTF8.GetBytes(ex.Message)); }
+            }
+            else if (path == "/command")
+            {
+                bool allowed = false;
+                try { Invoke((MethodInvoker)delegate { allowed = allowCommandsCheck.Checked; }); } catch { }
+                if (!allowed) { Send(ctx.Response, 403, "text/plain", Encoding.UTF8.GetBytes("Allow Commands is OFF")); return; }
+                string cmd = ctx.Request.QueryString["cmd"];
+                if (string.IsNullOrEmpty(cmd)) { Send(ctx.Response, 400, "text/plain", Encoding.UTF8.GetBytes("missing cmd")); return; }
+                try {
+                    ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c " + cmd);
+                    psi.UseShellExecute = false; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.CreateNoWindow = true;
+                    using (Process pr = Process.Start(psi)) {
+                        string outText = pr.StandardOutput.ReadToEnd() + pr.StandardError.ReadToEnd();
+                        pr.WaitForExit();
+                        Send(ctx.Response, 200, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(outText));
+                    }
+                } catch (Exception ex) { Send(ctx.Response, 500, "text/plain", Encoding.UTF8.GetBytes(ex.Message)); }
+            }
+            else Send(ctx.Response, 404, "text/plain", Encoding.UTF8.GetBytes("not found"));
         }
 
         bool IsAutoStartOn()
