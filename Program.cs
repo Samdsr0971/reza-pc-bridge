@@ -205,7 +205,7 @@ namespace RezaPcBridge
             outputBox.Multiline = true; outputBox.ReadOnly = true; outputBox.ScrollBars = ScrollBars.Vertical;
             outputBox.BackColor = Color.FromArgb(13, 16, 21); outputBox.ForeColor = Color.FromArgb(190, 230, 200);
             outputBox.BorderStyle = BorderStyle.FixedSingle; outputBox.Font = new Font("Consolas", 9.5f);
-            outputBox.Text = "Type a command above, for example:  ipconfig   or   dir C:\";
+            outputBox.Text = "Type a command above, for example:  ipconfig   or   dir C:\\";
             cmd.Controls.Add(outputBox);
         }
 
@@ -513,7 +513,7 @@ namespace RezaPcBridge
             }
         }
 
-        string JsonEscape(string v) { return v.Replace("\", "\\\").Replace("\"", "\\"").Replace("\r", " ").Replace("\n", " "); }
+        string JsonEscape(string v) { return v.Replace("\\", "\\\"\).Replace("\"", "\\\"").Replace("\r", " ").Replace("\n", " "); }
 
         void Handle(HttpListenerContext ctx)
         {
