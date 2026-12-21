@@ -20,8 +20,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Local PC monitor and bridge for Reza")]
 [assembly: AssemblyCompany("Samdsr0971")]
 [assembly: AssemblyProduct("Reza PC Bridge")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyFileVersion("1.1.1.0")]
 
 namespace RezaPcBridge
 {
@@ -62,7 +62,7 @@ namespace RezaPcBridge
 
         public MainForm()
         {
-            Text = "Reza PC Bridge  v1.1.0";
+            Text = "Reza PC Bridge  v1.1.1";
             Width = 1040; Height = 820;
             MinimumSize = new Size(980, 760);
             StartPosition = FormStartPosition.CenterScreen;
@@ -288,18 +288,28 @@ namespace RezaPcBridge
 
         string LocalIp()
         {
+            // Prefer the Tailscale address (100.64.0.0/10) so Muse can reach
+            // this PC through the tailnet; fall back to the first LAN address.
+            // The listener itself binds every interface (http://+:8765/).
+            string fallback = null;
             try
             {
                 foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
                 {
                     if (ni.OperationalStatus != OperationalStatus.Up) continue;
                     foreach (UnicastIPAddressInformation ip in ni.GetIPProperties().UnicastAddresses)
-                        if (ip.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ip.Address))
+                    {
+                        if (ip.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                        if (IPAddress.IsLoopback(ip.Address)) continue;
+                        byte[] b = ip.Address.GetAddressBytes();
+                        if (b[0] == 100 && b[1] >= 64 && b[1] <= 127)
                             return ip.Address.ToString();
+                        if (fallback == null) fallback = ip.Address.ToString();
+                    }
                 }
             }
             catch { }
-            return "n/a";
+            return fallback ?? "n/a";
         }
 
         void RefreshProcesses()
@@ -467,7 +477,7 @@ namespace RezaPcBridge
                 connected = true;
                 connectButton.Text = "Disconnect";
                 connectLabel.Text = "IP: " + LocalIp() + ":8765   Code: " + connectCode;
-                outputBox.Text = "Connected. Give Muse this IP:port and code:\r\n" + LocalIp() + ":8765  Code: " + connectCode + "\r\nCommands allowed: " + (allowCommandsCheck.Checked ? "YES" : "NO");
+                outputBox.Text = "Connected on all interfaces. Give Muse this IP:port and code:\r\n" + LocalIp() + ":8765  Code: " + connectCode + "\r\nCommands allowed: " + (allowCommandsCheck.Checked ? "YES" : "NO");
                 ThreadPool.QueueUserWorkItem(delegate { ListenLoop(); });
             }
             catch (Exception ex)
