@@ -20,8 +20,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Local PC monitor and bridge for Reza")]
 [assembly: AssemblyCompany("Samdsr0971")]
 [assembly: AssemblyProduct("Reza PC Bridge")]
-[assembly: AssemblyVersion("1.2.2.0")]
-[assembly: AssemblyFileVersion("1.2.2.0")]
+[assembly: AssemblyVersion("1.2.3.0")]
+[assembly: AssemblyFileVersion("1.2.3.0")]
 
 namespace RezaPcBridge
 {
@@ -66,17 +66,23 @@ namespace RezaPcBridge
         string gpuName = "Unknown GPU";
         float lastCpu;
 
-        Color back = Color.FromArgb(16, 19, 24);
-        Color card = Color.FromArgb(27, 32, 40);
-        Color accent = Color.FromArgb(124, 252, 154);
-        Color text = Color.FromArgb(238, 242, 245);
-        Color muted = Color.FromArgb(154, 164, 175);
+        Color back = Color.FromArgb(11, 11, 16);
+        Color card = Color.FromArgb(23, 23, 31);
+        Color accent = Color.FromArgb(212, 175, 55);
+        Color ready = Color.FromArgb(57, 255, 136);
+        Color text = Color.FromArgb(245, 242, 235);
+        Color muted = Color.FromArgb(168, 162, 158);
+        Label heroIdLabel;
+        System.Collections.Generic.Dictionary<Control, Rectangle> baseBounds = new System.Collections.Generic.Dictionary<Control, Rectangle>();
+        System.Collections.Generic.Dictionary<Control, float> baseFonts = new System.Collections.Generic.Dictionary<Control, float>();
+        System.Collections.Generic.Dictionary<ColumnHeader, int> baseColumns = new System.Collections.Generic.Dictionary<ColumnHeader, int>();
+        int designW, designH;
 
         public MainForm()
         {
-            Text = "Reza PC Bridge  v1.2.2";
-            Width = 1040; Height = 1060;
-            MinimumSize = new Size(980, 980);
+            Text = "Reza PC Bridge  v1.2.3";
+            Width = 1040; Height = 1100;
+            MinimumSize = new Size(760, 820);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = back; ForeColor = text;
             Font = new Font("Segoe UI", 10f);
@@ -88,7 +94,10 @@ namespace RezaPcBridge
 
             bridgeId = PermanentId();
             BuildLayout();
-            Log("Reza PC Bridge v1.2.2 started on " + Environment.MachineName + " IP " + LocalIp());
+            designW = ClientSize.Width; designH = ClientSize.Height;
+            CaptureLayout(this);
+            Resize += delegate { ApplyScale(); };
+            Log("Reza PC Bridge v1.2.3 started on " + Environment.MachineName + " IP " + LocalIp());
             RefreshAll();
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 2000;
@@ -104,19 +113,22 @@ namespace RezaPcBridge
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.Clear(Color.Transparent);
-                using (SolidBrush b = new SolidBrush(Color.FromArgb(18, 24, 32)))
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(11, 11, 16)))
                     g.FillEllipse(b, 2, 2, 60, 60);
+                using (Pen ring = new Pen(accent, 3))
+                    g.DrawEllipse(ring, 3, 3, 58, 58);
                 using (Pen p = new Pen(accent, 5))
                 {
                     g.DrawArc(p, 12, 18, 40, 34, 180, 180);
                     g.DrawLine(p, 12, 44, 52, 44);
                 }
-                using (SolidBrush b = new SolidBrush(accent))
+                using (SolidBrush b = new SolidBrush(ready))
                 {
                     g.FillEllipse(b, 9, 41, 7, 7);
                     g.FillEllipse(b, 48, 41, 7, 7);
-                    g.FillEllipse(b, 28, 15, 8, 8);
                 }
+                using (SolidBrush b = new SolidBrush(accent))
+                    g.FillEllipse(b, 28, 15, 8, 8);
             }
             return Icon.FromHandle(bmp.GetHicon());
         }
@@ -135,6 +147,11 @@ namespace RezaPcBridge
         {
             Panel p = new Panel();
             p.Location = new Point(x, y); p.Size = new Size(w, h); p.BackColor = card;
+            p.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                using (Pen pen = new Pen(Color.FromArgb(120, 95, 30), 1))
+                    e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
+            };
             Controls.Add(p);
             AddLabel(p, title, 16, 10, w - 32, 10, true, accent);
             return p;
@@ -144,8 +161,10 @@ namespace RezaPcBridge
         {
             Button b = new Button();
             b.Text = value; b.Location = new Point(x, y); b.Size = new Size(w, 38);
-            b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderSize = 0;
-            b.BackColor = Color.FromArgb(38, 48, 60); b.ForeColor = text;
+            b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderSize = 1;
+            b.FlatAppearance.BorderColor = Color.FromArgb(120, 95, 30);
+            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(58, 48, 20);
+            b.BackColor = Color.FromArgb(28, 28, 36); b.ForeColor = text;
             b.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
             b.Cursor = Cursors.Hand;
             b.Click += click;
@@ -155,90 +174,163 @@ namespace RezaPcBridge
 
         void BuildLayout()
         {
-            AddLabel(this, "Reza PC Bridge", 28, 18, 420, 24, true, text);
-            AddLabel(this, "Local only  •  visible window  •  nothing is sent anywhere", 30, 58, 560, 10, false, muted);
-            statusLabel = AddLabel(this, "Ready", 760, 28, 240, 10, true, accent);
+            AddLabel(this, "◆ Reza PC Bridge", 28, 16, 460, 25, true, accent);
+            AddLabel(this, "Black Gold  •  visible window  •  ID + code only, no address to give", 30, 58, 640, 10, false, muted);
+            statusLabel = AddLabel(this, "Ready", 736, 28, 260, 10, true, ready);
             statusLabel.TextAlign = ContentAlignment.MiddleRight;
 
-            Panel cpu = AddCard("CPU", 28, 96, 472, 128);
-            cpuValue = AddLabel(cpu, cpuName, 16, 38, 440, 11, true, text); cpuValue.Height = 48;
-            cpuBar = new ProgressBar(); cpuBar.Location = new Point(16, 92); cpuBar.Size = new Size(440, 18);
+            // AnyDesk-style hero: your ID big in the middle, code under it,
+            // one gold Connect button. No remote-address field anywhere.
+            Panel hero = AddCard("", 28, 92, 968, 212);
+            Label heroTitle = AddLabel(hero, "YOUR BRIDGE ID", 284, 14, 400, 10, true, muted);
+            heroTitle.TextAlign = ContentAlignment.MiddleCenter;
+            heroIdLabel = AddLabel(hero, bridgeId, 184, 38, 600, 30, true, accent);
+            heroIdLabel.Height = 52; heroIdLabel.TextAlign = ContentAlignment.MiddleCenter;
+            connectLabel = AddLabel(hero, "Code:  - - - - - -    press Connect", 184, 96, 600, 15, true, text);
+            connectLabel.Height = 32; connectLabel.TextAlign = ContentAlignment.MiddleCenter;
+            sessionLabel = AddLabel(hero, "● Ready to connect", 284, 130, 400, 11, true, ready);
+            sessionLabel.TextAlign = ContentAlignment.MiddleCenter;
+            connectButton = AddButton(hero, "Connect", 364, 158, 240, delegate { ToggleConnect(); });
+            connectButton.Height = 42;
+            connectButton.BackColor = accent; connectButton.ForeColor = Color.Black;
+            connectButton.Font = new Font("Segoe UI", 13f, FontStyle.Bold);
+            connectButton.FlatAppearance.BorderColor = accent;
+            connectButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(232, 197, 90);
+            allowCommandsCheck = new CheckBox(); allowCommandsCheck.Visible = false; hero.Controls.Add(allowCommandsCheck);
+            idLabel = AddLabel(hero, "Profile", 16, 162, 60, 10, true, muted);
+            profileBox = new ComboBox(); profileBox.Location = new Point(78, 160); profileBox.Size = new Size(120, 30);
+            profileBox.DropDownStyle = ComboBoxStyle.DropDownList; profileBox.FlatStyle = FlatStyle.Flat;
+            profileBox.BackColor = Color.FromArgb(13, 13, 18); profileBox.ForeColor = text;
+            profileBox.Items.AddRange(new object[]{"View","Control","Files","Full"}); profileBox.SelectedIndex = 0;
+            hero.Controls.Add(profileBox);
+            relayCheck = new CheckBox(); relayCheck.Text = "Relay (works with NordVPN)";
+            relayCheck.Location = new Point(640, 166); relayCheck.Size = new Size(300, 24);
+            relayCheck.ForeColor = text; relayCheck.BackColor = Color.Transparent; relayCheck.Checked = true;
+            hero.Controls.Add(relayCheck);
+            relayBox = new TextBox(); relayBox.Visible = false;
+            relayBox.Text = "https://lbkfmpxuiqyielsitslq.supabase.co/functions/v1/reza-bridge-relay";
+            hero.Controls.Add(relayBox);
+
+            Panel cpu = AddCard("CPU", 28, 320, 472, 118);
+            cpuValue = AddLabel(cpu, cpuName, 16, 36, 440, 11, true, text); cpuValue.Height = 44;
+            cpuBar = new ProgressBar(); cpuBar.Location = new Point(16, 86); cpuBar.Size = new Size(440, 16);
+            cpuBar.Style = ProgressBarStyle.Continuous; cpuBar.ForeColor = accent; cpuBar.BackColor = Color.FromArgb(13, 13, 18);
             cpu.Controls.Add(cpuBar);
 
-            Panel ram = AddCard("MEMORY", 524, 96, 472, 128);
-            ramValue = AddLabel(ram, "-", 16, 40, 440, 11, true, text);
-            ramBar = new ProgressBar(); ramBar.Location = new Point(16, 92); ramBar.Size = new Size(440, 18);
+            Panel ram = AddCard("MEMORY", 524, 320, 472, 118);
+            ramValue = AddLabel(ram, "-", 16, 38, 440, 11, true, text);
+            ramBar = new ProgressBar(); ramBar.Location = new Point(16, 86); ramBar.Size = new Size(440, 16);
+            ramBar.Style = ProgressBarStyle.Continuous; ramBar.ForeColor = accent; ramBar.BackColor = Color.FromArgb(13, 13, 18);
             ram.Controls.Add(ramBar);
 
-            Panel gpu = AddCard("GPU / DISK / NETWORK", 28, 240, 472, 150);
-            gpuValue = AddLabel(gpu, gpuName, 16, 42, 440, 10, false, text);
-            diskValue = AddLabel(gpu, "-", 16, 76, 440, 10, false, text);
-            netValue = AddLabel(gpu, "-", 16, 110, 440, 10, false, text);
+            Panel gpu = AddCard("GPU / DISK / NETWORK", 28, 454, 472, 138);
+            gpuValue = AddLabel(gpu, gpuName, 16, 40, 440, 10, false, text);
+            diskValue = AddLabel(gpu, "-", 16, 72, 440, 10, false, text);
+            netValue = AddLabel(gpu, "-", 16, 104, 440, 10, false, text);
 
-            Panel proc = AddCard("TOP PROCESSES", 524, 240, 472, 150);
+            Panel proc = AddCard("TOP PROCESSES", 524, 454, 472, 138);
             processList = new ListView();
-            processList.Location = new Point(12, 40); processList.Size = new Size(448, 98);
+            processList.Location = new Point(12, 38); processList.Size = new Size(448, 90);
             processList.View = View.Details; processList.FullRowSelect = true;
             processList.BackColor = card; processList.ForeColor = text; processList.BorderStyle = BorderStyle.None;
             processList.Columns.Add("Process", 260); processList.Columns.Add("RAM", 95); processList.Columns.Add("PID", 75);
             proc.Controls.Add(processList);
 
-            Panel tools = AddCard("TOOLS", 28, 406, 968, 76);
-            AddButton(tools, "Screenshot PNG", 16, 30, 170, delegate { TakeScreenshot(); });
-            AddButton(tools, "Open File Info", 198, 30, 170, delegate { PickFile(); });
-            AddButton(tools, "Open Folder Info", 380, 30, 180, delegate { PickFolder(); });
-            AddButton(tools, "Export Report", 572, 30, 170, delegate { ExportReport(); });
+            Panel tools = AddCard("TOOLS", 28, 608, 968, 72);
+            AddButton(tools, "Screenshot PNG", 16, 28, 170, delegate { TakeScreenshot(); });
+            AddButton(tools, "Open File Info", 198, 28, 170, delegate { PickFile(); });
+            AddButton(tools, "Open Folder Info", 380, 28, 180, delegate { PickFolder(); });
+            AddButton(tools, "Export Report", 572, 28, 170, delegate { ExportReport(); });
             startCheck = new CheckBox();
             startCheck.Text = "Start with Windows";
-            startCheck.Location = new Point(760, 38); startCheck.Size = new Size(200, 24);
+            startCheck.Location = new Point(760, 36); startCheck.Size = new Size(200, 24);
             startCheck.ForeColor = text; startCheck.BackColor = Color.Transparent;
             startCheck.Checked = IsAutoStartOn();
             startCheck.CheckedChanged += delegate { SetAutoStart(startCheck.Checked); };
             tools.Controls.Add(startCheck);
 
-
-            Panel connect = AddCard("CONNECT TO MUSE  -  accept prompt + permission profile", 28, 682, 968, 104);
-            connectButton = AddButton(connect, "Connect", 16, 30, 170, delegate { ToggleConnect(); });
-            allowCommandsCheck = new CheckBox(); allowCommandsCheck.Visible = false; connect.Controls.Add(allowCommandsCheck);
-            profileBox = new ComboBox(); profileBox.Location = new Point(202, 34); profileBox.Size = new Size(150, 30);
-            profileBox.DropDownStyle = ComboBoxStyle.DropDownList;
-            profileBox.Items.AddRange(new object[]{"View","Control","Files","Full"}); profileBox.SelectedIndex = 0;
-            connect.Controls.Add(profileBox);
-            relayCheck = new CheckBox(); relayCheck.Text = "Relay (outbound, works with NordVPN)";
-            relayCheck.Location = new Point(368, 38); relayCheck.Size = new Size(300, 24);
-            relayCheck.ForeColor = text; relayCheck.BackColor = Color.Transparent; relayCheck.Checked = true;
-            connect.Controls.Add(relayCheck);
-            connectLabel = AddLabel(connect, "Disconnected - press Connect to get a code", 680, 34, 280, 10, true, accent);
-            idLabel = AddLabel(connect, "Bridge ID: " + bridgeId, 16, 64, 300, 10, true, text);
-            relayBox = new TextBox(); relayBox.Location = new Point(320, 62); relayBox.Size = new Size(420, 28);
-            relayBox.BackColor = Color.FromArgb(13,16,21); relayBox.ForeColor = text;
-            relayBox.Text = "https://lbkfmpxuiqyielsitslq.supabase.co/functions/v1/reza-bridge-relay"; connect.Controls.Add(relayBox);
-            sessionLabel = AddLabel(connect, "No session", 756, 64, 200, 10, false, muted);
-            Panel cmd = AddCard("RUN A COMMAND YOURSELF", 28, 498, 968, 168);
+            Panel cmd = AddCard("RUN A COMMAND YOURSELF", 28, 696, 968, 154);
             commandBox = new TextBox();
-            commandBox.Location = new Point(16, 40); commandBox.Size = new Size(780, 34);
-            commandBox.BackColor = Color.FromArgb(13, 16, 21); commandBox.ForeColor = text;
+            commandBox.Location = new Point(16, 38); commandBox.Size = new Size(780, 34);
+            commandBox.BackColor = Color.FromArgb(9, 9, 13); commandBox.ForeColor = text;
             commandBox.BorderStyle = BorderStyle.FixedSingle; commandBox.Font = new Font("Consolas", 11f);
-            commandBox.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { RunCommand(); e.SuppressKeyPress = true; } };
+            commandBox.KeyDown += delegate(object s2, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { RunCommand(); e.SuppressKeyPress = true; } };
             cmd.Controls.Add(commandBox);
-            AddButton(cmd, "Run", 812, 38, 140, delegate { RunCommand(); });
+            AddButton(cmd, "Run", 812, 36, 140, delegate { RunCommand(); });
             outputBox = new TextBox();
-            outputBox.Location = new Point(16, 84); outputBox.Size = new Size(936, 68);
+            outputBox.Location = new Point(16, 80); outputBox.Size = new Size(936, 60);
             outputBox.Multiline = true; outputBox.ReadOnly = true; outputBox.ScrollBars = ScrollBars.Vertical;
-            outputBox.BackColor = Color.FromArgb(13, 16, 21); outputBox.ForeColor = Color.FromArgb(190, 230, 200);
+            outputBox.BackColor = Color.FromArgb(9, 9, 13); outputBox.ForeColor = Color.FromArgb(220, 205, 160);
             outputBox.BorderStyle = BorderStyle.FixedSingle; outputBox.Font = new Font("Consolas", 9.5f);
-            outputBox.Text = "Type a command above, for example:  ipconfig   or   dir C:\\";
+            outputBox.Text = "Press Connect above, then give Muse the ID and code. No address needed.";
             cmd.Controls.Add(outputBox);
 
-            Panel logPanel = AddCard("LOG  -  Reza-PC-Bridge.log on Desktop", 28, 802, 968, 150);
+            Panel logPanel = AddCard("LOG  -  Reza-PC-Bridge.log on Desktop", 28, 866, 968, 140);
             logBox = new TextBox();
-            logBox.Location = new Point(16, 40); logBox.Size = new Size(760, 94);
+            logBox.Location = new Point(16, 38); logBox.Size = new Size(760, 86);
             logBox.Multiline = true; logBox.ReadOnly = true; logBox.ScrollBars = ScrollBars.Vertical;
-            logBox.BackColor = Color.FromArgb(13, 16, 21); logBox.ForeColor = Color.FromArgb(190, 230, 200);
+            logBox.BackColor = Color.FromArgb(9, 9, 13); logBox.ForeColor = Color.FromArgb(190, 230, 200);
             logBox.BorderStyle = BorderStyle.FixedSingle; logBox.Font = new Font("Consolas", 9f);
             logPanel.Controls.Add(logBox);
-            AddButton(logPanel, "Open Log File", 792, 40, 160, delegate { OpenLogFile(); });
-            AddButton(logPanel, "Clear Log View", 792, 88, 160, delegate { logBox.Clear(); });
+            AddButton(logPanel, "Open Log File", 792, 38, 160, delegate { OpenLogFile(); });
+            AddButton(logPanel, "Clear Log View", 792, 84, 160, delegate { logBox.Clear(); });
+        }
+
+        // Responsive scaling: remember the design-time layout, then scale
+        // every control (bounds + font) together when the window grows or
+        // shrinks, so maximizing fills the screen instead of leaving the
+        // menu small in the corner.
+        void CaptureLayout(Control parent)
+        {
+            foreach (Control c in parent.Controls)
+            {
+                baseBounds[c] = c.Bounds;
+                baseFonts[c] = c.Font.Size;
+                ListView lv = c as ListView;
+                if (lv != null)
+                    foreach (ColumnHeader col in lv.Columns) baseColumns[col] = col.Width;
+                CaptureLayout(c);
+            }
+        }
+
+        void ApplyScale()
+        {
+            if (designW == 0 || designH == 0 || baseBounds.Count == 0) return;
+            float s = Math.Min(ClientSize.Width / (float)designW, ClientSize.Height / (float)designH);
+            if (s < 0.55f) s = 0.55f;
+            if (s > 2.4f) s = 2.4f;
+            int offX = (int)((ClientSize.Width - designW * s) / 2);
+            int offY = (int)((ClientSize.Height - designH * s) / 2);
+            SuspendLayout();
+            ScaleControls(this, s, offX, offY, true);
+            ResumeLayout();
+        }
+
+        void ScaleControls(Control parent, float s, int offX, int offY, bool top)
+        {
+            foreach (Control c in parent.Controls)
+            {
+                Rectangle b;
+                if (baseBounds.TryGetValue(c, out b))
+                {
+                    c.Bounds = new Rectangle(
+                        (int)(b.X * s) + (top ? offX : 0),
+                        (int)(b.Y * s) + (top ? offY : 0),
+                        Math.Max(1, (int)(b.Width * s)),
+                        Math.Max(1, (int)(b.Height * s)));
+                    float fs;
+                    if (baseFonts.TryGetValue(c, out fs))
+                        c.Font = new Font(c.Font.FontFamily, Math.Max(6f, fs * s), c.Font.Style);
+                    ListView lv = c as ListView;
+                    if (lv != null)
+                        foreach (ColumnHeader col in lv.Columns)
+                        {
+                            int w;
+                            if (baseColumns.TryGetValue(col, out w)) col.Width = Math.Max(10, (int)(w * s));
+                        }
+                }
+                ScaleControls(c, s, 0, 0, false);
+            }
         }
 
         string LogPath()
@@ -547,7 +639,7 @@ namespace RezaPcBridge
             try { Invoke((MethodInvoker)delegate{
                 DialogResult r = MessageBox.Show("Muse wants to connect via "+via+"\r\nBridge ID: "+bridgeId+"\r\nProfile: "+Profile()+"\r\n\r\nAccept this session?", "Reza PC Bridge - Accept?", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                 ok = (r==DialogResult.Yes);
-                sessionLabel.Text = ok ? "Session accepted ("+Profile()+")" : "Session rejected";
+                sessionLabel.Text = ok ? "● Session accepted ("+Profile()+")" : "● Session rejected";
             }); } catch {}
             sessionAccepted = ok;
             Log(ok ? "SESSION ACCEPTED via "+via+" profile "+Profile() : "SESSION REJECTED via "+via);
@@ -587,7 +679,7 @@ namespace RezaPcBridge
             while(relayRunning && connected) {
                 try {
                     using(WebClient wc=new WebClient()) {
-                        wc.Headers["X-Bridge-Code"]=connectCode; wc.Headers["X-Bridge-Id"]=bridgeId; wc.Headers["User-Agent"]="RezaPcBridge/1.2.2";
+                        wc.Headers["X-Bridge-Code"]=connectCode; wc.Headers["X-Bridge-Id"]=bridgeId; wc.Headers["User-Agent"]="RezaPcBridge/1.2.3";
                         string json=wc.DownloadString(baseUrl+"/bridge/poll?id="+Uri.EscapeDataString(bridgeId)); lastRelayError="";
                         if(!string.IsNullOrWhiteSpace(json) && json.Trim()!="null") {
                             // minimal JSON fields: id, path, query, bodyBase64
@@ -629,16 +721,17 @@ namespace RezaPcBridge
                 listener.Start();
                 connected = true; sessionAccepted=false;
                 connectButton.Text = "Disconnect";
-                connectLabel.Text = bridgeId + "  Code: " + connectCode;
+                connectLabel.Text = "Code:  " + connectCode;
+                sessionLabel.Text = "● Waiting for Muse…";
                 outputBox.Text = "Give Muse this ID and code:\r\n" + bridgeId + "  Code: " + connectCode + "\r\nProfile: " + Profile() + "  Direct: " + LocalIp() + ":8765  Relay outbound: " + (relayCheck.Checked ? "YES" : "NO");
                 Log("CONNECT id "+bridgeId+" profile "+Profile()+" direct http://+:8765/ IP " + LocalIp()); if(relayCheck.Checked){ relayRunning=true; ThreadPool.QueueUserWorkItem(delegate{RelayLoop();}); }
                 ThreadPool.QueueUserWorkItem(delegate { ListenLoop(); });
             }
             catch (Exception ex)
             {
-                if (relayCheck.Checked) { connected=true; sessionAccepted=false; connectButton.Text="Disconnect"; connectLabel.Text=bridgeId+"  Code: "+connectCode; Log("DIRECT listener failed ("+ex.Message+") - relay-only mode"); relayRunning=true; ThreadPool.QueueUserWorkItem(delegate{RelayLoop();}); return; }
+                if (relayCheck.Checked) { connected=true; sessionAccepted=false; connectButton.Text="Disconnect"; connectLabel.Text="Code:  "+connectCode; sessionLabel.Text="● Waiting for Muse…"; Log("DIRECT listener failed ("+ex.Message+") - relay-only mode"); relayRunning=true; ThreadPool.QueueUserWorkItem(delegate{RelayLoop();}); return; }
                 connected = false; relayRunning=false; sessionAccepted=false; connectCode = "";
-                connectLabel.Text = "Connect failed: " + ex.Message;
+                connectLabel.Text = "Connect failed"; sessionLabel.Text = ex.Message;
                 outputBox.Text = "Connect failed (try Run as administrator for LAN port): " + ex.Message;
                 Log("ERROR connect failed: " + ex.Message);
             }
@@ -648,12 +741,12 @@ namespace RezaPcBridge
         {
             if (connected) Log("DISCONNECT");
             connected = false; relayRunning=false; sessionAccepted=false; connectCode = "";
-            try{ sessionLabel.Text="No session"; }catch{}
+            try{ sessionLabel.Text="● Ready to connect"; }catch{}
             try { if (listener != null) listener.Stop(); } catch { }
             try { if (listener != null) listener.Close(); } catch { }
             listener = null;
             connectButton.Text = "Connect";
-            connectLabel.Text = "Disconnected - press Connect to get a code";
+            connectLabel.Text = "Code:  - - - - - -    press Connect";
         }
 
         bool TokenOk(HttpListenerRequest req)
