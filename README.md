@@ -77,3 +77,21 @@ The free Supabase project's publishable key is public by design. A command queue
   create the function, Verify JWT off) - steps in `relay/README.md`.
   Until that deploy is done the relay URL returns 404 and the client
   keeps polling harmlessly; direct/Tailscale mode is unaffected.
+
+## v1.2.4 - fast screenshot through the relay
+
+- Root cause of the relay HTTP 500 on `/screenshot` and `/file`: the Edge
+  Function spread a 32 KB byte chunk into `String.fromCharCode(...)` while
+  base64-encoding the result, which crashed on binary results while small
+  text results (`/status`, `/command`) worked.
+- Relay now encodes in safe 8 KB chunks, keeps the result content type
+  (`image/jpeg`, `application/octet-stream`, ...) and returns raw bytes
+  with that type. Result cap 4 MB. **The Edge Function must be redeployed**
+  for this fix to go live (Supabase dashboard -> Edge Functions ->
+  reza-bridge-relay -> paste `relay/supabase/functions/reza-bridge-relay/index.ts`,
+  Verify JWT off).
+- `/screenshot` now returns a small JPEG (default 960 px wide, quality 70;
+  `?w=1280&q=80` to change, clamped) instead of a full-screen PNG, so a
+  monitoring shot is ~100 KB and arrives in seconds.
+- `/file` refuses files over 4 MB with a clear 413 instead of dying in the
+  relay. Relay polling tightened from 1 s to 300 ms.

@@ -20,8 +20,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Local PC monitor and bridge for Reza")]
 [assembly: AssemblyCompany("Samdsr0971")]
 [assembly: AssemblyProduct("Reza PC Bridge")]
-[assembly: AssemblyVersion("1.2.3.0")]
-[assembly: AssemblyFileVersion("1.2.3.0")]
+[assembly: AssemblyVersion("1.2.4.0")]
+[assembly: AssemblyFileVersion("1.2.4.0")]
 
 namespace RezaPcBridge
 {
@@ -80,7 +80,7 @@ namespace RezaPcBridge
 
         public MainForm()
         {
-            Text = "Reza PC Bridge  v1.2.3";
+            Text = "Reza PC Bridge  v1.2.4";
             Width = 1040; Height = 1100;
             MinimumSize = new Size(760, 820);
             StartPosition = FormStartPosition.CenterScreen;
@@ -97,7 +97,7 @@ namespace RezaPcBridge
             designW = ClientSize.Width; designH = ClientSize.Height;
             CaptureLayout(this);
             Resize += delegate { ApplyScale(); };
-            Log("Reza PC Bridge v1.2.3 started on " + Environment.MachineName + " IP " + LocalIp());
+            Log("Reza PC Bridge v1.2.4 started on " + Environment.MachineName + " IP " + LocalIp());
             RefreshAll();
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 2000;
@@ -652,7 +652,30 @@ namespace RezaPcBridge
             foreach(string pair in (query ?? "").Split('&')) { if(pair.Length==0) continue; int eq=pair.IndexOf('='); string k=eq<0?pair:pair.Substring(0,eq); string v=eq<0?"":pair.Substring(eq+1); q[Uri.UnescapeDataString(k.Replace("+"," "))]=Uri.UnescapeDataString(v.Replace("+"," ")); }
             if (path=="/status") { type="application/json"; return Encoding.UTF8.GetBytes("{\"id\":\""+bridgeId+"\",\"profile\":\""+Profile()+"\",\"pc\":\""+JsonEscape(Environment.MachineName)+"\",\"cpu\":\""+JsonEscape(cpuName)+"\",\"gpu\":\""+JsonEscape(gpuName)+"\",\"ram\":\""+JsonEscape(ramValue.Text)+"\",\"disk\":\""+JsonEscape(diskValue.Text)+"\",\"ip\":\""+LocalIp()+"\"}"); }
             if (path=="/report") { string r=""; try{Invoke((MethodInvoker)delegate{r=ReportText();});}catch{r="unavailable";} return Encoding.UTF8.GetBytes(r); }
-            if (path=="/screenshot") { type="image/png"; Rectangle b=Screen.PrimaryScreen.Bounds; using(Bitmap bmp=new Bitmap(b.Width,b.Height)) using(MemoryStream ms=new MemoryStream()){ using(Graphics g=Graphics.FromImage(bmp)) g.CopyFromScreen(b.Location,Point.Empty,b.Size); bmp.Save(ms,ImageFormat.Png); return ms.ToArray(); } }
+            if (path=="/screenshot") {
+                // Fast monitoring shot: small JPEG (default 960px wide, q70)
+                // instead of a full-screen PNG that choked the relay.
+                int w=960, quality=70;
+                int.TryParse(q["w"], out w); if(w<320) w=320; if(w>1920) w=1920;
+                int.TryParse(q["q"], out quality); if(quality<40) quality=40; if(quality>90) quality=90;
+                type="image/jpeg";
+                Rectangle b=Screen.PrimaryScreen.Bounds;
+                int h=Math.Max(1,(int)Math.Round((double)b.Height*w/b.Width));
+                using(Bitmap bmp=new Bitmap(b.Width,b.Height))
+                using(Bitmap small=new Bitmap(w,h))
+                using(MemoryStream ms=new MemoryStream()){
+                    using(Graphics g=Graphics.FromImage(bmp)) g.CopyFromScreen(b.Location,Point.Empty,b.Size);
+                    using(Graphics g=Graphics.FromImage(small)){ g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g.DrawImage(bmp,0,0,w,h); }
+                    ImageCodecInfo jpg=null;
+                    foreach(ImageCodecInfo c in ImageCodecInfo.GetImageEncoders()) if(c.FormatID==ImageFormat.Jpeg.Guid) jpg=c;
+                    using(EncoderParameters ep=new EncoderParameters(1)){
+                        ep.Param[0]=new EncoderParameter(System.Drawing.Imaging.Encoder.Quality,(long)quality);
+                        small.Save(ms,jpg,ep);
+                    }
+                    Log("SCREENSHOT jpeg "+w+"x"+h+" q"+quality+" "+ms.Length+" bytes");
+                    return ms.ToArray();
+                }
+            }
             if (path=="/command") {
                 if(!Can("Control")){status=403;Log("REJECTED command profile "+Profile());return Encoding.UTF8.GetBytes("Profile does not allow commands");}
                 string cmd=q["cmd"]; Log("REMOTE COMMAND: "+cmd);
@@ -665,7 +688,7 @@ namespace RezaPcBridge
                 if(path=="/clipboard") { string t=""; try{Invoke((MethodInvoker)delegate{ if(body!=null&&body.Length>0) Clipboard.SetText(Encoding.UTF8.GetString(body)); t=Clipboard.GetText(); });}catch(Exception ex){status=500;t=ex.Message;} Log("CLIPBOARD "+(body!=null&&body.Length>0?"set":"get")); return Encoding.UTF8.GetBytes(t); }
                 string fp=q["path"]; if(string.IsNullOrEmpty(fp)){status=400;return Encoding.UTF8.GetBytes("missing path");}
                 if(path=="/files"){ StringBuilder sb=new StringBuilder(); foreach(string e in Directory.GetFileSystemEntries(fp)) sb.AppendLine(e); Log("FILES LIST "+fp); return Encoding.UTF8.GetBytes(sb.ToString()); }
-                if(path=="/file"){ Log("FILE DOWNLOAD "+fp); type="application/octet-stream"; return File.ReadAllBytes(fp); }
+                if(path=="/file"){ FileInfo fi=new FileInfo(fp); if(fi.Length>4*1024*1024){status=413;Log("FILE TOO LARGE "+fp+" "+fi.Length);return Encoding.UTF8.GetBytes("file too large for relay (max 4 MB)");} Log("FILE DOWNLOAD "+fp+" "+fi.Length+" bytes"); type="application/octet-stream"; return File.ReadAllBytes(fp); }
                 File.WriteAllBytes(fp, body ?? new byte[0]); Log("FILE UPLOAD "+fp+" "+(body==null?0:body.Length)+" bytes"); return Encoding.UTF8.GetBytes("uploaded");
             }
             status=404; return Encoding.UTF8.GetBytes("not found");
@@ -679,7 +702,7 @@ namespace RezaPcBridge
             while(relayRunning && connected) {
                 try {
                     using(WebClient wc=new WebClient()) {
-                        wc.Headers["X-Bridge-Code"]=connectCode; wc.Headers["X-Bridge-Id"]=bridgeId; wc.Headers["User-Agent"]="RezaPcBridge/1.2.3";
+                        wc.Headers["X-Bridge-Code"]=connectCode; wc.Headers["X-Bridge-Id"]=bridgeId; wc.Headers["User-Agent"]="RezaPcBridge/1.2.4";
                         string json=wc.DownloadString(baseUrl+"/bridge/poll?id="+Uri.EscapeDataString(bridgeId)); lastRelayError="";
                         if(!string.IsNullOrWhiteSpace(json) && json.Trim()!="null") {
                             // minimal JSON fields: id, path, query, bodyBase64
@@ -697,7 +720,7 @@ namespace RezaPcBridge
                     if(msg!=lastRelayError){ lastRelayError=msg; Log("RELAY poll error: "+msg); }
                     Thread.Sleep(3000);
                 } catch(Exception ex){ if(ex.Message!=lastRelayError){ lastRelayError=ex.Message; Log("RELAY error: "+ex.Message); } Thread.Sleep(3000); }
-                Thread.Sleep(1000);
+                Thread.Sleep(300);
             }
             Log("RELAY stopped");
         }

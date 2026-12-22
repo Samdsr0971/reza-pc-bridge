@@ -19,9 +19,13 @@
 //        body JSON {"path":"/status","query":"","bodyBase64":""} -> {"id":...}
 //   GET  {relay}/bridge/poll?id=...      headers X-Bridge-Id, X-Bridge-Code
 //        -> 204 empty, or {"id","path","query","bodyBase64"}
-//   POST {relay}/bridge/result?id=..&req=..&status=200   body = raw bytes
+//   POST {relay}/bridge/result?id=..&req=..&status=200   body = raw bytes,
+//        Content-Type header = the result type (image/jpeg, text/plain, ...)
 //   GET  {relay}/bridge/result?id=..&req=..  -> 202 pending, or raw result
-//        bytes with the PC's status code once done.
+//        bytes with the PC's status code and content type once done.
+//        The content type rides in front of the stored base64 as
+//        "ct:<type>\n<base64>" so no extra DB column is needed; older rows
+//        without the prefix still decode as application/octet-stream.
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -30,7 +34,8 @@ const ALLOWED_PATHS = new Set([
   "/status", "/report", "/screenshot", "/command",
   "/files", "/file", "/upload", "/clipboard",
 ]);
-const MAX_B64 = 8 * 1024 * 1024; // ~6 MB raw, enough for a screenshot PNG
+const MAX_B64 = 8 * 1024 * 1024; // request body cap (~6 MB raw)
+const MAX_RESULT = 4 * 1024 * 1024; // result cap; a 960px JPEG is ~100 KB
 const MAX_PENDING = 20;
 const TTL_MS = 10 * 60 * 1000;
 
@@ -60,6 +65,28 @@ function json(body: unknown, status = 200): Response {
     status,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+// Chunked base64 that cannot blow the call stack. The old code spread a
+// 32 KB subarray into String.fromCharCode(...), which crashed the function
+// (HTTP 500) on screenshot/file results while small text results worked.
+export function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  const CHUNK = 8192;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    const part = bytes.subarray(i, i + CHUNK);
+    let s = "";
+    for (let j = 0; j < part.length; j++) s += String.fromCharCode(part[j]);
+    bin += s;
+  }
+  return btoa(bin);
+}
+
+export function base64ToBytes(b64: string): Uint8Array {
+  const raw = atob(b64);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
 }
 
 async function db(path: string, init: RequestInit = {}): Promise<Response> {
@@ -103,7 +130,7 @@ export async function handle(req: Request): Promise<Response> {
       return json({ error: "too many pending requests" }, 429);
     }
 
-    const res = await db("", {
+    const res = await db("?select=id", {
       method: "POST",
       headers: { Prefer: "return=representation" },
       body: JSON.stringify({
@@ -142,15 +169,14 @@ export async function handle(req: Request): Promise<Response> {
     const reqId = url.searchParams.get("req") ?? "";
     const status = parseInt(url.searchParams.get("status") ?? "200", 10) || 200;
     const bytes = new Uint8Array(await req.arrayBuffer());
-    if (bytes.length > MAX_B64) return json({ error: "result too large" }, 413);
-    let b64 = "";
-    for (let i = 0; i < bytes.length; i += 32768) {
-      b64 += btoa(String.fromCharCode(...bytes.subarray(i, i + 32768)));
-    }
-    const res = await db(`?id=eq.${enc(reqId)}&session_hash=eq.${hash}`, {
+    if (bytes.length > MAX_RESULT) return json({ error: "result too large" }, 413);
+    const ctRaw = (req.headers.get("Content-Type") ?? "").split(";")[0].trim();
+    const ct = /^[\w.+-]+\/[\w.+-]+$/.test(ctRaw) ? ctRaw : "application/octet-stream";
+    const stored = `ct:${ct}\n${bytesToBase64(bytes)}`;
+    const res = await db(`?id=eq.${enc(reqId)}&session_hash=eq.${hash}&select=id`, {
       method: "PATCH",
       headers: { Prefer: "return=representation" },
-      body: JSON.stringify({ status: "done", result_status: status, result_base64: b64 }),
+      body: JSON.stringify({ status: "done", result_status: status, result_base64: stored }),
     });
     const updated = res.ok ? await res.json() : [];
     if (!updated.length) return json({ error: "unknown request" }, 404);
@@ -167,9 +193,17 @@ export async function handle(req: Request): Promise<Response> {
     const rows = await res.json();
     if (!rows.length) return json({ error: "unknown request" }, 404);
     if (rows[0].status !== "done") return json({ status: rows[0].status }, 202);
-    const raw = atob(rows[0].result_base64 ?? "");
-    const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
-    return new Response(bytes, { status: rows[0].result_status || 200 });
+    let stored = String(rows[0].result_base64 ?? "");
+    let ct = "application/octet-stream";
+    if (stored.startsWith("ct:")) {
+      const nl = stored.indexOf("\n");
+      if (nl > 3) { ct = stored.slice(3, nl); stored = stored.slice(nl + 1); }
+    }
+    const bytes = base64ToBytes(stored);
+    return new Response(bytes, {
+      status: rows[0].result_status || 200,
+      headers: { "Content-Type": ct, "Cache-Control": "no-store" },
+    });
   }
 
   return json({ error: "not found" }, 404);
