@@ -21,8 +21,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Local PC monitor and bridge for Reza")]
 [assembly: AssemblyCompany("Samdsr0971")]
 [assembly: AssemblyProduct("Reza PC Bridge")]
-[assembly: AssemblyVersion("1.2.5.0")]
-[assembly: AssemblyFileVersion("1.2.5.0")]
+[assembly: AssemblyVersion("1.2.6.0")]
+[assembly: AssemblyFileVersion("1.2.6.0")]
 
 namespace RezaPcBridge
 {
@@ -57,7 +57,9 @@ namespace RezaPcBridge
         bool sessionAccepted;
         volatile bool relayRunning;
         Button connectButton;
-        Label connectLabel;
+        Button copyCodeButton, copyIdButton;
+        Label connectLabel, copiedLabel;
+        System.Windows.Forms.Timer copiedTimer;
         HttpListener listener;
         string connectCode = "";
         bool connected;
@@ -81,7 +83,7 @@ namespace RezaPcBridge
 
         public MainForm()
         {
-            Text = "Reza PC Bridge  v1.2.5";
+            Text = "Reza PC Bridge  v1.2.6";
             Width = 1040; Height = 1100;
             MinimumSize = new Size(760, 820);
             StartPosition = FormStartPosition.CenterScreen;
@@ -98,7 +100,7 @@ namespace RezaPcBridge
             designW = ClientSize.Width; designH = ClientSize.Height;
             CaptureLayout(this);
             Resize += delegate { ApplyScale(); };
-            Log("Reza PC Bridge v1.2.5 started on " + Environment.MachineName + " IP " + LocalIp());
+            Log("Reza PC Bridge v1.2.6 started on " + Environment.MachineName + " IP " + LocalIp());
             RefreshAll();
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 2000;
@@ -189,6 +191,19 @@ namespace RezaPcBridge
             heroIdLabel.Height = 52; heroIdLabel.TextAlign = ContentAlignment.MiddleCenter;
             connectLabel = AddLabel(hero, "Code:  - - - - - -    press Connect", 184, 96, 600, 15, true, text);
             connectLabel.Height = 32; connectLabel.TextAlign = ContentAlignment.MiddleCenter;
+            // One click copies the ID / code, so Reza never has to screenshot
+            // the window just to send them. Clicking the ID or the code
+            // itself copies too.
+            copyIdButton = AddButton(hero, "Copy ID", 806, 44, 132, delegate { CopyText(bridgeId); });
+            copyCodeButton = AddButton(hero, "Copy Code", 806, 94, 132, delegate { CopyText(connectCode); });
+            copyCodeButton.Enabled = false;
+            copiedLabel = AddLabel(hero, "Copied", 806, 136, 132, 11, true, ready);
+            copiedLabel.TextAlign = ContentAlignment.MiddleCenter;
+            copiedLabel.Visible = false;
+            heroIdLabel.Cursor = Cursors.Hand;
+            heroIdLabel.Click += delegate { CopyText(bridgeId); };
+            connectLabel.Cursor = Cursors.Hand;
+            connectLabel.Click += delegate { CopyText(connectCode); };
             sessionLabel = AddLabel(hero, "● Ready to connect", 284, 130, 400, 11, true, ready);
             sessionLabel.TextAlign = ContentAlignment.MiddleCenter;
             connectButton = AddButton(hero, "Connect", 364, 158, 240, delegate { ToggleConnect(); });
@@ -275,6 +290,26 @@ namespace RezaPcBridge
             logPanel.Controls.Add(logBox);
             AddButton(logPanel, "Open Log File", 792, 38, 160, delegate { OpenLogFile(); });
             AddButton(logPanel, "Clear Log View", 792, 84, 160, delegate { logBox.Clear(); });
+        }
+
+        void CopyText(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                outputBox.Text = "Press Connect first, then Copy Code copies the code.";
+                return;
+            }
+            try
+            {
+                Clipboard.SetText(value);
+                copiedLabel.Visible = true;
+                if (copiedTimer != null) copiedTimer.Stop();
+                copiedTimer = new System.Windows.Forms.Timer();
+                copiedTimer.Interval = 1600;
+                copiedTimer.Tick += delegate { copiedTimer.Stop(); copiedLabel.Visible = false; };
+                copiedTimer.Start();
+            }
+            catch (Exception ex) { outputBox.Text = "Copy failed: " + ex.Message; }
         }
 
         // Responsive scaling: remember the design-time layout, then scale
@@ -722,7 +757,7 @@ namespace RezaPcBridge
             while(relayRunning && connected) {
                 try {
                     using(WebClient wc=new WebClient()) {
-                        wc.Headers["X-Bridge-Code"]=connectCode; wc.Headers["X-Bridge-Id"]=bridgeId; wc.Headers["User-Agent"]="RezaPcBridge/1.2.5";
+                        wc.Headers["X-Bridge-Code"]=connectCode; wc.Headers["X-Bridge-Id"]=bridgeId; wc.Headers["User-Agent"]="RezaPcBridge/1.2.6";
                         string json=wc.DownloadString(baseUrl+"/bridge/poll?id="+Uri.EscapeDataString(bridgeId)); lastRelayError="";
                         if(!string.IsNullOrWhiteSpace(json) && json.Trim()!="null") {
                             // minimal JSON fields: id, path, query, bodyBase64
@@ -764,7 +799,7 @@ namespace RezaPcBridge
                 listener.Start();
                 connected = true; sessionAccepted=false;
                 connectButton.Text = "Disconnect";
-                connectLabel.Text = "Code:  " + connectCode;
+                connectLabel.Text = "Code:  " + connectCode; copyCodeButton.Enabled = true;
                 sessionLabel.Text = "● Waiting for Muse…";
                 outputBox.Text = "Give Muse this ID and code:\r\n" + bridgeId + "  Code: " + connectCode + "\r\nProfile: " + Profile() + "  Direct: " + LocalIp() + ":8765  Relay outbound: " + (relayCheck.Checked ? "YES" : "NO");
                 Log("CONNECT id "+bridgeId+" profile "+Profile()+" direct http://+:8765/ IP " + LocalIp()); if(relayCheck.Checked){ relayRunning=true; ThreadPool.QueueUserWorkItem(delegate{RelayLoop();}); }
@@ -772,8 +807,8 @@ namespace RezaPcBridge
             }
             catch (Exception ex)
             {
-                if (relayCheck.Checked) { connected=true; sessionAccepted=false; connectButton.Text="Disconnect"; connectLabel.Text="Code:  "+connectCode; sessionLabel.Text="● Waiting for Muse…"; Log("DIRECT listener failed ("+ex.Message+") - relay-only mode"); relayRunning=true; ThreadPool.QueueUserWorkItem(delegate{RelayLoop();}); return; }
-                connected = false; relayRunning=false; sessionAccepted=false; connectCode = "";
+                if (relayCheck.Checked) { connected=true; sessionAccepted=false; connectButton.Text="Disconnect"; connectLabel.Text="Code:  "+connectCode; copyCodeButton.Enabled=true; sessionLabel.Text="● Waiting for Muse…"; Log("DIRECT listener failed ("+ex.Message+") - relay-only mode"); relayRunning=true; ThreadPool.QueueUserWorkItem(delegate{RelayLoop();}); return; }
+                connected = false; relayRunning=false; sessionAccepted=false; connectCode = ""; if (copyCodeButton != null) copyCodeButton.Enabled = false;
                 connectLabel.Text = "Connect failed"; sessionLabel.Text = ex.Message;
                 outputBox.Text = "Connect failed (try Run as administrator for LAN port): " + ex.Message;
                 Log("ERROR connect failed: " + ex.Message);
@@ -783,7 +818,7 @@ namespace RezaPcBridge
         void StopConnect()
         {
             if (connected) Log("DISCONNECT");
-            connected = false; relayRunning=false; sessionAccepted=false; connectCode = "";
+            connected = false; relayRunning=false; sessionAccepted=false; connectCode = ""; if (copyCodeButton != null) copyCodeButton.Enabled = false;
             try{ sessionLabel.Text="● Ready to connect"; }catch{}
             try { if (listener != null) listener.Stop(); } catch { }
             try { if (listener != null) listener.Close(); } catch { }

@@ -111,3 +111,13 @@ The free Supabase project's publishable key is public by design. A command queue
   Direct/Tailscale mode needs no redeploy.
 - While the PC is silent, loopback delivers no packets; the clip is padded
   with silence so it still comes back at the requested length.
+
+## v1.2.6 - Copy Code / Copy ID buttons
+
+- **Copy Code** button next to the session code, and clicking the code
+  itself copies it too - no screenshot needed to send the code. A short
+  green "Copied" note confirms it. The button stays disabled until
+  Connect creates a code, and disables again on Disconnect.
+- **Copy ID** button next to the Bridge ID; clicking the ID copies it too.
+- Everything else unchanged: Accept prompt, profiles, relay,
+  screenshot, /audio.
