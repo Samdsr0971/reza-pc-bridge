@@ -31,7 +31,7 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const TABLE = "bridge_relay_requests";
 const ALLOWED_PATHS = new Set([
-  "/status", "/report", "/screenshot", "/command",
+  "/status", "/report", "/screenshot", "/audio", "/command",
   "/files", "/file", "/upload", "/clipboard",
 ]);
 const MAX_B64 = 8 * 1024 * 1024; // request body cap (~6 MB raw)

@@ -95,3 +95,19 @@ The free Supabase project's publishable key is public by design. A command queue
   monitoring shot is ~100 KB and arrives in seconds.
 - `/file` refuses files over 4 MB with a clear 413 instead of dying in the
   relay. Relay polling tightened from 1 s to 300 ms.
+
+## v1.2.5 - hear the game sound (/audio)
+
+- New `/audio?seconds=5` endpoint (1-15 s, default 5): records what the PC
+  itself is playing - game sound, video, music - with WASAPI loopback on
+  the default output device. No microphone, nothing extra to install.
+- Returns a 16 kHz mono 16-bit WAV (~160 KB for 5 s), small enough for the
+  relay's 4 MB result cap. Same gate as `/screenshot`: the session Accept
+  prompt must have been approved, and every profile (View and up) may use it.
+- Relay: `/audio` added to the allowed paths. **The Edge Function must be
+  redeployed** for relay mode to accept it (Supabase dashboard -> Edge
+  Functions -> reza-bridge-relay -> paste
+  `relay/supabase/functions/reza-bridge-relay/index.ts`, Verify JWT off).
+  Direct/Tailscale mode needs no redeploy.
+- While the PC is silent, loopback delivers no packets; the clip is padded
+  with silence so it still comes back at the requested length.

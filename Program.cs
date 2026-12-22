@@ -10,6 +10,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Security.Cryptography;
@@ -20,8 +21,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Local PC monitor and bridge for Reza")]
 [assembly: AssemblyCompany("Samdsr0971")]
 [assembly: AssemblyProduct("Reza PC Bridge")]
-[assembly: AssemblyVersion("1.2.4.0")]
-[assembly: AssemblyFileVersion("1.2.4.0")]
+[assembly: AssemblyVersion("1.2.5.0")]
+[assembly: AssemblyFileVersion("1.2.5.0")]
 
 namespace RezaPcBridge
 {
@@ -80,7 +81,7 @@ namespace RezaPcBridge
 
         public MainForm()
         {
-            Text = "Reza PC Bridge  v1.2.4";
+            Text = "Reza PC Bridge  v1.2.5";
             Width = 1040; Height = 1100;
             MinimumSize = new Size(760, 820);
             StartPosition = FormStartPosition.CenterScreen;
@@ -97,7 +98,7 @@ namespace RezaPcBridge
             designW = ClientSize.Width; designH = ClientSize.Height;
             CaptureLayout(this);
             Resize += delegate { ApplyScale(); };
-            Log("Reza PC Bridge v1.2.4 started on " + Environment.MachineName + " IP " + LocalIp());
+            Log("Reza PC Bridge v1.2.5 started on " + Environment.MachineName + " IP " + LocalIp());
             RefreshAll();
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 2000;
@@ -676,6 +677,25 @@ namespace RezaPcBridge
                     return ms.ToArray();
                 }
             }
+            if (path=="/audio") {
+                // Short clip of whatever the PC is playing (game sound etc.)
+                // via WASAPI loopback on the default output device. Same
+                // gate as /screenshot: the session Accept prompt already ran,
+                // and View is the lowest profile, so every profile may listen.
+                // 16 kHz mono WAV keeps 5 s at ~160 KB, well under the relay cap.
+                int seconds=5;
+                int.TryParse(q["seconds"], out seconds);
+                if(seconds<1) seconds=1; if(seconds>15) seconds=15;
+                try {
+                    byte[] wav = AudioCapture.RecordWav(seconds);
+                    type="audio/wav";
+                    Log("AUDIO "+seconds+"s wav "+wav.Length+" bytes");
+                    return wav;
+                } catch(Exception ex) {
+                    status=500; Log("AUDIO failed: "+ex.Message);
+                    return Encoding.UTF8.GetBytes("audio capture failed: "+ex.Message);
+                }
+            }
             if (path=="/command") {
                 if(!Can("Control")){status=403;Log("REJECTED command profile "+Profile());return Encoding.UTF8.GetBytes("Profile does not allow commands");}
                 string cmd=q["cmd"]; Log("REMOTE COMMAND: "+cmd);
@@ -702,7 +722,7 @@ namespace RezaPcBridge
             while(relayRunning && connected) {
                 try {
                     using(WebClient wc=new WebClient()) {
-                        wc.Headers["X-Bridge-Code"]=connectCode; wc.Headers["X-Bridge-Id"]=bridgeId; wc.Headers["User-Agent"]="RezaPcBridge/1.2.4";
+                        wc.Headers["X-Bridge-Code"]=connectCode; wc.Headers["X-Bridge-Id"]=bridgeId; wc.Headers["User-Agent"]="RezaPcBridge/1.2.5";
                         string json=wc.DownloadString(baseUrl+"/bridge/poll?id="+Uri.EscapeDataString(bridgeId)); lastRelayError="";
                         if(!string.IsNullOrWhiteSpace(json) && json.Trim()!="null") {
                             // minimal JSON fields: id, path, query, bodyBase64
@@ -835,6 +855,223 @@ namespace RezaPcBridge
                 statusLabel.Text = on ? "Auto-start ON" : "Auto-start OFF";
             }
             catch (Exception ex) { statusLabel.Text = ex.Message; }
+        }
+    }
+
+    // Records the sound the PC itself is playing (game, video, music) with
+    // WASAPI loopback on the default output device - no microphone, no extra
+    // installs, plain COM interop so the single EXE stays small. The clip is
+    // downmixed to mono and resampled to 16 kHz 16-bit WAV: small enough for
+    // the relay and plenty for hearing what is happening in a game.
+    static class AudioCapture
+    {
+        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+        class MMDeviceEnumeratorComObject { }
+
+        [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"),
+         InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMMDeviceEnumerator
+        {
+            int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
+            int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
+        }
+
+        [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"),
+         InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMMDevice
+        {
+            int Activate(ref Guid iid, int clsCtx, IntPtr activationParams,
+                         [MarshalAs(UnmanagedType.IUnknown)] out object instance);
+        }
+
+        [ComImport, Guid("1CB9AD4C-DBFA-4C32-B174-C2F568A703B2"),
+         InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IAudioClient
+        {
+            int Initialize(int shareMode, int streamFlags, long bufferDuration,
+                           long periodicity, IntPtr format, IntPtr sessionGuid);
+            int GetBufferSize(out int bufferFrames);
+            int GetStreamLatency(out long latency);
+            int GetCurrentPadding(out int paddingFrames);
+            int IsFormatSupported(int shareMode, IntPtr format, out IntPtr closestMatch);
+            int GetMixFormat(out IntPtr format);
+            int GetDevicePeriod(out long defaultPeriod, out long minimumPeriod);
+            int Start();
+            int Stop();
+            int Reset();
+            int SetEventHandle(IntPtr eventHandle);
+            int GetService(ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object service);
+        }
+
+        [ComImport, Guid("C8ADBD64-E71E-48A0-A4DE-185C395CD317"),
+         InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IAudioCaptureClient
+        {
+            int GetBuffer(out IntPtr data, out int frames, out int flags,
+                          out long devicePosition, out long qpcPosition);
+            int ReleaseBuffer(int frames);
+            int GetNextPacketSize(out int frames);
+        }
+
+        static void Check(int hr, string what)
+        {
+            if (hr < 0) throw new Exception(what + " failed (0x" + hr.ToString("X8") + ")");
+        }
+
+        public static byte[] RecordWav(int seconds)
+        {
+            IMMDeviceEnumerator enumerator =
+                (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+            IMMDevice device;
+            // eRender (0) + eConsole (0): the speakers/headphones in use.
+            Check(enumerator.GetDefaultAudioEndpoint(0, 0, out device),
+                  "default output device");
+            Guid audioClientIid = new Guid("1CB9AD4C-DBFA-4C32-B174-C2F568A703B2");
+            object clientObj;
+            Check(device.Activate(ref audioClientIid, 23 /* CLSCTX_ALL */,
+                                  IntPtr.Zero, out clientObj), "audio client");
+            IAudioClient client = (IAudioClient)clientObj;
+
+            IntPtr formatPtr;
+            Check(client.GetMixFormat(out formatPtr), "mix format");
+            int channels, sampleRate, bitsPerSample;
+            bool isFloat;
+            try
+            {
+                // WAVEFORMATEX layout; WAVEFORMATEXTENSIBLE keeps the same
+                // head and puts the real format GUID at offset 24.
+                int formatTag = Marshal.ReadInt16(formatPtr, 0) & 0xFFFF;
+                channels = Marshal.ReadInt16(formatPtr, 2) & 0xFFFF;
+                sampleRate = Marshal.ReadInt32(formatPtr, 4);
+                bitsPerSample = Marshal.ReadInt16(formatPtr, 14) & 0xFFFF;
+                if (formatTag == 0xFFFE)
+                    formatTag = Marshal.ReadInt32(formatPtr, 24) & 0xFFFF;
+                isFloat = formatTag == 3; // WAVE_FORMAT_IEEE_FLOAT
+                if (!isFloat && formatTag != 1)
+                    throw new Exception("unsupported mix format tag " + formatTag);
+                if (channels < 1 || sampleRate < 8000)
+                    throw new Exception("odd mix format " + channels + "ch " + sampleRate + "Hz");
+
+                // Shared mode + AUDCLNT_STREAMFLAGS_LOOPBACK (0x00020000):
+                // capture what is rendered to the device instead of a mic.
+                Check(client.Initialize(0, 0x00020000, 10000000, 0,
+                                        formatPtr, IntPtr.Zero), "loopback init");
+            }
+            finally { Marshal.FreeCoTaskMem(formatPtr); }
+
+            Guid captureIid = new Guid("C8ADBD64-E71E-48A0-A4DE-185C395CD317");
+            object captureObj;
+            Check(client.GetService(ref captureIid, out captureObj), "capture service");
+            IAudioCaptureClient capture = (IAudioCaptureClient)captureObj;
+
+            List<float> mono = new List<float>(sampleRate * seconds);
+            int bytesPerSample = Math.Max(1, bitsPerSample / 8);
+            Stopwatch clock = Stopwatch.StartNew();
+            Check(client.Start(), "capture start");
+            try
+            {
+                int wanted = sampleRate * seconds;
+                while (mono.Count < wanted)
+                {
+                    int packetFrames;
+                    Check(capture.GetNextPacketSize(out packetFrames), "packet size");
+                    if (packetFrames <= 0)
+                    {
+                        // Loopback sends nothing while the PC is silent, so
+                        // pad with silence once we fall behind real time.
+                        long expected = (long)(clock.Elapsed.TotalSeconds * sampleRate);
+                        if (expected - mono.Count > sampleRate / 5)
+                        {
+                            long pad = Math.Min(expected, wanted) - mono.Count;
+                            for (long i = 0; i < pad; i++) mono.Add(0f);
+                            continue;
+                        }
+                        if (clock.Elapsed.TotalSeconds > seconds + 3) break;
+                        Thread.Sleep(10);
+                        continue;
+                    }
+                    IntPtr data; int frames, flags; long devPos, qpcPos;
+                    Check(capture.GetBuffer(out data, out frames, out flags,
+                                            out devPos, out qpcPos), "capture buffer");
+                    try
+                    {
+                        bool silent = (flags & 2) != 0; // AUDCLNT_BUFFERFLAGS_SILENT
+                        byte[] raw = new byte[frames * channels * bytesPerSample];
+                        if (!silent && data != IntPtr.Zero)
+                            Marshal.Copy(data, raw, 0, raw.Length);
+                        for (int f = 0; f < frames; f++)
+                        {
+                            float sum = 0f;
+                            for (int c = 0; c < channels; c++)
+                            {
+                                int at = (f * channels + c) * bytesPerSample;
+                                if (isFloat && bitsPerSample == 32)
+                                    sum += BitConverter.ToSingle(raw, at);
+                                else if (bitsPerSample == 16)
+                                    sum += BitConverter.ToInt16(raw, at) / 32768f;
+                                else if (bitsPerSample == 24)
+                                {
+                                    int v = raw[at] | (raw[at + 1] << 8) | (raw[at + 2] << 16);
+                                    if ((v & 0x800000) != 0) v |= unchecked((int)0xFF000000);
+                                    sum += v / 8388608f;
+                                }
+                                else if (bitsPerSample == 32)
+                                    sum += BitConverter.ToInt32(raw, at) / 2147483648f;
+                            }
+                            mono.Add(sum / channels);
+                        }
+                    }
+                    finally { capture.ReleaseBuffer(frames); }
+                }
+            }
+            finally
+            {
+                try { client.Stop(); } catch { }
+                Marshal.ReleaseComObject(capture);
+                Marshal.ReleaseComObject(client);
+                Marshal.ReleaseComObject(device);
+                Marshal.ReleaseComObject(enumerator);
+            }
+            while (mono.Count < sampleRate * seconds) mono.Add(0f);
+            if (mono.Count > sampleRate * seconds)
+                mono.RemoveRange(sampleRate * seconds, mono.Count - sampleRate * seconds);
+            return ToWav16k(mono, sampleRate);
+        }
+
+        // Linear resample to 16 kHz and wrap in a plain PCM WAV header.
+        static byte[] ToWav16k(List<float> mono, int sampleRate)
+        {
+            const int outRate = 16000;
+            int outFrames = (int)((long)mono.Count * outRate / sampleRate);
+            using (MemoryStream ms = new MemoryStream(44 + outFrames * 2))
+            using (BinaryWriter w = new BinaryWriter(ms))
+            {
+                w.Write(Encoding.ASCII.GetBytes("RIFF"));
+                w.Write(36 + outFrames * 2);
+                w.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
+                w.Write(16);            // fmt chunk size
+                w.Write((short)1);      // PCM
+                w.Write((short)1);      // mono
+                w.Write(outRate);
+                w.Write(outRate * 2);   // byte rate
+                w.Write((short)2);      // block align
+                w.Write((short)16);     // bits per sample
+                w.Write(Encoding.ASCII.GetBytes("data"));
+                w.Write(outFrames * 2);
+                for (int i = 0; i < outFrames; i++)
+                {
+                    double pos = (double)i * sampleRate / outRate;
+                    int at = (int)pos;
+                    float a = mono[Math.Min(at, mono.Count - 1)];
+                    float b = mono[Math.Min(at + 1, mono.Count - 1)];
+                    float v = a + (b - a) * (float)(pos - at);
+                    if (v > 1f) v = 1f;
+                    if (v < -1f) v = -1f;
+                    w.Write((short)(v * 32767f));
+                }
+                w.Flush();
+                return ms.ToArray();
+            }
         }
     }
 }
