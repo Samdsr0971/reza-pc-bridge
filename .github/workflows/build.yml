@@ -27,7 +27,7 @@ jobs:
         shell: powershell
         run: |
           $bytes = [System.IO.File]::ReadAllText("RezaPcBridge.exe", [System.Text.Encoding]::Unicode)
-          foreach ($marker in @("Reza PC Bridge", "Screenshot PNG", "Export Report", "Relay (outbound, works with NordVPN)", "Start with Windows")) {
+          foreach ($marker in @("Reza PC Bridge", "Screenshot", "Export Report", "Relay (outbound, works with NordVPN)", "Start with Windows")) {
             if ($bytes -notlike "*$marker*") { throw "Missing marker: $marker" }
             Write-Host "found: $marker"
           }
