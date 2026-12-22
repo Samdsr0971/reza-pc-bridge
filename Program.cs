@@ -20,8 +20,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Local PC monitor and bridge for Reza")]
 [assembly: AssemblyCompany("Samdsr0971")]
 [assembly: AssemblyProduct("Reza PC Bridge")]
-[assembly: AssemblyVersion("1.2.1.0")]
-[assembly: AssemblyFileVersion("1.2.1.0")]
+[assembly: AssemblyVersion("1.2.2.0")]
+[assembly: AssemblyFileVersion("1.2.2.0")]
 
 namespace RezaPcBridge
 {
@@ -30,6 +30,12 @@ namespace RezaPcBridge
         [STAThread]
         static void Main()
         {
+            // Built with the old csc.exe (no target-framework attribute), so .NET
+            // defaults to TLS 1.0, which Supabase refuses. Force TLS 1.2 (3072)
+            // + 1.1 (768) + 1.0; numeric values because the old reference
+            // assemblies may not name Tls12.
+            try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)(3072 | 768 | 192); } catch { }
+            try { ServicePointManager.Expect100Continue = false; } catch { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new MainForm());
@@ -68,7 +74,7 @@ namespace RezaPcBridge
 
         public MainForm()
         {
-            Text = "Reza PC Bridge  v1.2.1";
+            Text = "Reza PC Bridge  v1.2.2";
             Width = 1040; Height = 1060;
             MinimumSize = new Size(980, 980);
             StartPosition = FormStartPosition.CenterScreen;
@@ -82,7 +88,7 @@ namespace RezaPcBridge
 
             bridgeId = PermanentId();
             BuildLayout();
-            Log("Reza PC Bridge v1.2.1 started on " + Environment.MachineName + " IP " + LocalIp());
+            Log("Reza PC Bridge v1.2.2 started on " + Environment.MachineName + " IP " + LocalIp());
             RefreshAll();
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 2000;
@@ -577,11 +583,12 @@ namespace RezaPcBridge
             string baseUrl=""; try{Invoke((MethodInvoker)delegate{baseUrl=relayBox.Text.Trim().TrimEnd('/');});}catch{}
             if(!(baseUrl.StartsWith("https://") || baseUrl.StartsWith("http://localhost") || baseUrl.StartsWith("http://127.0.0.1"))) { Log("RELAY refused: HTTPS relay URL required"); return; }
             Log("RELAY outbound polling "+baseUrl+" id "+bridgeId);
+            string lastRelayError="";
             while(relayRunning && connected) {
                 try {
                     using(WebClient wc=new WebClient()) {
-                        wc.Headers["X-Bridge-Code"]=connectCode; wc.Headers["X-Bridge-Id"]=bridgeId;
-                        string json=wc.DownloadString(baseUrl+"/bridge/poll?id="+Uri.EscapeDataString(bridgeId));
+                        wc.Headers["X-Bridge-Code"]=connectCode; wc.Headers["X-Bridge-Id"]=bridgeId; wc.Headers["User-Agent"]="RezaPcBridge/1.2.2";
+                        string json=wc.DownloadString(baseUrl+"/bridge/poll?id="+Uri.EscapeDataString(bridgeId)); lastRelayError="";
                         if(!string.IsNullOrWhiteSpace(json) && json.Trim()!="null") {
                             // minimal JSON fields: id, path, query, bodyBase64
                             string reqId=JsonField(json,"id"), path=JsonField(json,"path"), query=JsonField(json,"query"), b64=JsonField(json,"bodyBase64");
@@ -592,7 +599,12 @@ namespace RezaPcBridge
                             using(WebClient up=new WebClient()){ up.Headers["X-Bridge-Code"]=connectCode; up.Headers["X-Bridge-Id"]=bridgeId; up.Headers["Content-Type"]=tp; up.UploadData(baseUrl+"/bridge/result?id="+Uri.EscapeDataString(bridgeId)+"&req="+Uri.EscapeDataString(reqId)+"&status="+st,"POST",result); }
                         }
                     }
-                } catch(WebException) { Thread.Sleep(3000); } catch(Exception ex){ Log("RELAY error: "+ex.Message); Thread.Sleep(3000); }
+                } catch(WebException wex) {
+                    string msg=wex.Message;
+                    try{ if(wex.Response!=null) msg=((HttpWebResponse)wex.Response).StatusCode+" "+msg; }catch{}
+                    if(msg!=lastRelayError){ lastRelayError=msg; Log("RELAY poll error: "+msg); }
+                    Thread.Sleep(3000);
+                } catch(Exception ex){ if(ex.Message!=lastRelayError){ lastRelayError=ex.Message; Log("RELAY error: "+ex.Message); } Thread.Sleep(3000); }
                 Thread.Sleep(1000);
             }
             Log("RELAY stopped");

@@ -51,6 +51,10 @@ The client is implemented; a relay server must be deployed before relay mode can
 
 The free Supabase project's publishable key is public by design. A command queue readable/writable with that key would let anyone who extracts it inject commands to Reza's PC - the rotating code + Accept prompt reduce but do not remove that risk if the queue itself is open. Safe Supabase route: a table with RLS denying anon access + an Edge Function holding the service key that verifies the rotating code (hashed) before enqueue/poll. That needs dashboard/SQL access to create, so it is documented here rather than hard-coding the publishable key into a command channel. Until then, direct/Tailscale mode works as in v1.1.1 (NordVPN off), and relay mode works against any HTTPS server implementing the protocol above.
 
+## v1.2.2 - relay TLS fix
+
+- Root cause of "enqueue pending, PC never sees it": built with the old csc.exe (no target-framework attribute), .NET defaulted to TLS 1.0 and Supabase refuses TLS < 1.2, so every relay poll failed - and the failure was silently swallowed. v1.2.2 forces TLS 1.2 in Main() and logs relay poll errors (throttled) instead of hiding them.
+
 ## v1.2.1 - free secure relay (Supabase Edge Function)
 
 - Default relay URL is now Reza's own free Supabase project:
