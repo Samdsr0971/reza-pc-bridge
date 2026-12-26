@@ -18,7 +18,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Reza PC Bridge")]
-[assembly: AssemblyDescription("Local PC monitor and bridge for Reza")]
+[assembly: AssemblyDescription("Local PC monitor and bridge for Reza.")]
 [assembly: AssemblyCompany("Samdsr0971")]
 [assembly: AssemblyProduct("Reza PC Bridge")]
 [assembly: AssemblyVersion("1.2.7.0")]
