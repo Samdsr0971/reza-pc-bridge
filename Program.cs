@@ -21,8 +21,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Local PC monitor and bridge for Reza")]
 [assembly: AssemblyCompany("Samdsr0971")]
 [assembly: AssemblyProduct("Reza PC Bridge")]
-[assembly: AssemblyVersion("1.2.6.0")]
-[assembly: AssemblyFileVersion("1.2.6.0")]
+[assembly: AssemblyVersion("1.2.7.0")]
+[assembly: AssemblyFileVersion("1.2.7.0")]
 
 namespace RezaPcBridge
 {
@@ -52,6 +52,12 @@ namespace RezaPcBridge
         CheckBox startCheck, allowCommandsCheck, relayCheck;
         ComboBox profileBox;
         TextBox relayBox;
+        // TODO: paste the deployed Cloudflare relay URL here, e.g.
+        // "https://reza-bridge-relay.<account>.workers.dev"
+        // (printed by `npx wrangler deploy` in relay/cloudflare).
+        // Empty on purpose until then: relay stays off and only
+        // direct/Tailscale mode works, instead of polling a guessed URL.
+        const string DefaultRelayUrl = "";
         Label idLabel, sessionLabel;
         string bridgeId = "";
         bool sessionAccepted;
@@ -83,7 +89,7 @@ namespace RezaPcBridge
 
         public MainForm()
         {
-            Text = "Reza PC Bridge  v1.2.6";
+            Text = "Reza PC Bridge  v1.2.7";
             Width = 1040; Height = 1100;
             MinimumSize = new Size(760, 820);
             StartPosition = FormStartPosition.CenterScreen;
@@ -100,7 +106,7 @@ namespace RezaPcBridge
             designW = ClientSize.Width; designH = ClientSize.Height;
             CaptureLayout(this);
             Resize += delegate { ApplyScale(); };
-            Log("Reza PC Bridge v1.2.6 started on " + Environment.MachineName + " IP " + LocalIp());
+            Log("Reza PC Bridge v1.2.7 started on " + Environment.MachineName + " IP " + LocalIp());
             RefreshAll();
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 2000;
@@ -224,7 +230,7 @@ namespace RezaPcBridge
             relayCheck.ForeColor = text; relayCheck.BackColor = Color.Transparent; relayCheck.Checked = true;
             hero.Controls.Add(relayCheck);
             relayBox = new TextBox(); relayBox.Visible = false;
-            relayBox.Text = "https://lbkfmpxuiqyielsitslq.supabase.co/functions/v1/reza-bridge-relay";
+            relayBox.Text = DefaultRelayUrl;
             hero.Controls.Add(relayBox);
 
             Panel cpu = AddCard("CPU", 28, 320, 472, 118);
@@ -751,13 +757,14 @@ namespace RezaPcBridge
         void RelayLoop()
         {
             string baseUrl=""; try{Invoke((MethodInvoker)delegate{baseUrl=relayBox.Text.Trim().TrimEnd('/');});}catch{}
+            if(string.IsNullOrEmpty(baseUrl)) { Log("RELAY not configured yet (DefaultRelayUrl empty) - direct/Tailscale only"); return; }
             if(!(baseUrl.StartsWith("https://") || baseUrl.StartsWith("http://localhost") || baseUrl.StartsWith("http://127.0.0.1"))) { Log("RELAY refused: HTTPS relay URL required"); return; }
-            Log("RELAY outbound polling "+baseUrl+" id "+bridgeId);
+            Log("RELAY outbound long-polling "+baseUrl+" id "+bridgeId);
             string lastRelayError="";
             while(relayRunning && connected) {
                 try {
                     using(WebClient wc=new WebClient()) {
-                        wc.Headers["X-Bridge-Code"]=connectCode; wc.Headers["X-Bridge-Id"]=bridgeId; wc.Headers["User-Agent"]="RezaPcBridge/1.2.6";
+                        wc.Headers["X-Bridge-Code"]=connectCode; wc.Headers["X-Bridge-Id"]=bridgeId; wc.Headers["User-Agent"]="RezaPcBridge/1.2.7";
                         string json=wc.DownloadString(baseUrl+"/bridge/poll?id="+Uri.EscapeDataString(bridgeId)); lastRelayError="";
                         if(!string.IsNullOrWhiteSpace(json) && json.Trim()!="null") {
                             // minimal JSON fields: id, path, query, bodyBase64
@@ -766,7 +773,7 @@ namespace RezaPcBridge
                             int st; string tp; byte[] result;
                             if(!AcceptSession("Relay")){ st=403; tp="text/plain"; result=Encoding.UTF8.GetBytes("rejected by Reza"); }
                             else result=Dispatch(path,query,string.IsNullOrEmpty(b64)?null:Convert.FromBase64String(b64),out st,out tp);
-                            using(WebClient up=new WebClient()){ up.Headers["X-Bridge-Code"]=connectCode; up.Headers["X-Bridge-Id"]=bridgeId; up.Headers["Content-Type"]=tp; up.UploadData(baseUrl+"/bridge/result?id="+Uri.EscapeDataString(bridgeId)+"&req="+Uri.EscapeDataString(reqId)+"&status="+st,"POST",result); }
+                            using(WebClient up=new WebClient()){ up.Headers["X-Bridge-Code"]=connectCode; up.Headers["X-Bridge-Id"]=bridgeId; up.Headers["Content-Type"]=tp; up.Headers["User-Agent"]="RezaPcBridge/1.2.7"; up.UploadData(baseUrl+"/bridge/result?id="+Uri.EscapeDataString(bridgeId)+"&req="+Uri.EscapeDataString(reqId)+"&status="+st,"POST",result); }
                         }
                     }
                 } catch(WebException wex) {

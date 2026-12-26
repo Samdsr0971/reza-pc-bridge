@@ -121,3 +121,21 @@ The free Supabase project's publishable key is public by design. A command queue
 - **Copy ID** button next to the Bridge ID; clicking the ID copies it too.
 - Everything else unchanged: Accept prompt, profiles, relay,
   screenshot, /audio.
+
+## v1.2.7 - relay moves to Cloudflare (long-poll)
+
+- The Supabase free quota was exceeded (589,843 Edge Function
+  invocations): 300 ms polling from this client plus the SkyGold Remote
+  Agent on the same relay. The relay now lives in `relay/cloudflare/`:
+  a Cloudflare Worker + SQLite Durable Object, same protocol and same
+  rotating-code security model, but poll is a long-poll held up to ~25 s
+  and woken instantly on enqueue (~3.5k idle requests/day instead of
+  ~288k/day, no added latency). Deploy steps and free limits:
+  `relay/cloudflare/README.md`.
+- Client: version 1.2.7, User-Agent updated. `DefaultRelayUrl` in
+  `Program.cs` is an empty, clearly marked placeholder until the Worker
+  is deployed and its `workers.dev` URL is known; with it empty the
+  client logs `RELAY not configured` and only direct/Tailscale mode
+  works. Paste the deployed URL there, rebuild, then release.
+- The SkyGold Remote Agent shares this relay protocol, so the same
+  Cloudflare URL will be used there too.

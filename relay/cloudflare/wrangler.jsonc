@@ -1,0 +1,23 @@
+{
+  // Reza PC Bridge relay on Cloudflare Workers Free.
+  // Deploy:  npx wrangler deploy   (from this folder, after `wrangler login`)
+  // The printed https://<name>.<account>.workers.dev URL is the relay base
+  // URL that goes into Program.cs DefaultRelayUrl (client v1.2.7+).
+  "name": "reza-bridge-relay",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [
+      { "name": "RELAY_SESSION", "class_name": "RelaySession" }
+    ]
+  },
+  "migrations": [
+    {
+      // SQLite-backed Durable Objects are the kind the Workers Free
+      // plan allows; new_sqlite_classes (not new_classes) is required.
+      "tag": "v1",
+      "new_sqlite_classes": ["RelaySession"]
+    }
+  ]
+}

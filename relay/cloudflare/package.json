@@ -1,0 +1,1 @@
+{"description":"Reza PC Bridge relay: Cloudflare Worker + SQLite Durable Object with long-poll","devDependencies":{"wrangler":"^4.0.0"},"name":"reza-bridge-relay-cloudflare","private":true,"scripts":{"deploy":"wrangler deploy","dev":"wrangler dev --local","test":"node test/relay.test.mjs"},"type":"module","version":"1.0.0"}
