@@ -26,9 +26,21 @@ jobs:
       - name: Check the EXE really has the features
         shell: powershell
         run: |
-          $bytes = [System.IO.File]::ReadAllText("RezaPcBridge.exe", [System.Text.Encoding]::Unicode)
+          $bytes = [System.IO.File]::ReadAllBytes("RezaPcBridge.exe")
+          function Test-Bytes($pattern) {
+            for ($i = 0; $i -le $bytes.Length - $pattern.Length; $i++) {
+              $ok = $true
+              for ($j = 0; $j -lt $pattern.Length; $j++) {
+                if ($bytes[$i + $j] -ne $pattern[$j]) { $ok = $false; break }
+              }
+              if ($ok) { return $true }
+            }
+            return $false
+          }
           foreach ($marker in @("Reza PC Bridge", "Screenshot", "Export Report")) {
-            if ($bytes -notlike "*$marker*") { throw "Missing marker: $marker" }
+            $utf16 = [System.Text.Encoding]::Unicode.GetBytes($marker)
+            $ascii = [System.Text.Encoding]::ASCII.GetBytes($marker)
+            if (-not (Test-Bytes $utf16) -and -not (Test-Bytes $ascii)) { throw "Missing marker: $marker" }
             Write-Host "found: $marker"
           }
       - uses: actions/upload-artifact@v4
@@ -40,3 +52,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: RezaPcBridge.exe
+          
