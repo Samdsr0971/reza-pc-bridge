@@ -21,8 +21,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Local PC monitor and bridge for Reza.")]
 [assembly: AssemblyCompany("Samdsr0971")]
 [assembly: AssemblyProduct("Reza PC Bridge")]
-[assembly: AssemblyVersion("1.2.8.0")]
-[assembly: AssemblyFileVersion("1.2.8.0")]
+[assembly: AssemblyVersion("1.2.9.0")]
+[assembly: AssemblyFileVersion("1.2.9.0")]
 
 namespace RezaPcBridge
 {
@@ -57,7 +57,7 @@ namespace RezaPcBridge
         // (printed by `npx wrangler deploy` in relay/cloudflare).
         // Empty on purpose until then: relay stays off and only
         // direct/Tailscale mode works, instead of polling a guessed URL.
-        const string DefaultRelayUrl = "";
+        const string DefaultRelayUrl = "https://reza-bridge-relay.asra09169148985.workers.dev";
         Label idLabel, sessionLabel;
         string bridgeId = "";
         bool sessionAccepted;
@@ -89,7 +89,7 @@ namespace RezaPcBridge
 
         public MainForm()
         {
-            Text = "Reza PC Bridge  v1.2.8";
+            Text = "Reza PC Bridge  v1.2.9";
             Width = 1040; Height = 1100;
             MinimumSize = new Size(760, 820);
             StartPosition = FormStartPosition.CenterScreen;
@@ -106,7 +106,7 @@ namespace RezaPcBridge
             designW = ClientSize.Width; designH = ClientSize.Height;
             CaptureLayout(this);
             Resize += delegate { ApplyScale(); };
-            Log("Reza PC Bridge v1.2.8 started on " + Environment.MachineName + " IP " + LocalIp());
+            Log("Reza PC Bridge v1.2.9 started on " + Environment.MachineName + " IP " + LocalIp());
             RefreshAll();
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 2000;
@@ -672,7 +672,7 @@ namespace RezaPcBridge
                 }
             } catch { return "REZA-PC-LOCAL"; }
         }
-        // v1.2.8 permanent pairing (Reza request): code + accepted profile
+        // v1.2.9 permanent pairing (Reza request): code + accepted profile
         // persist in HKCU until Reza presses Revoke; reconnect/internet
         // drop/app restart need no new code and no new Accept prompt.
         string RegGet(string name){ try{ using(RegistryKey k=Registry.CurrentUser.CreateSubKey(@"Software\RezaPcBridge")){ object v=k.GetValue(name); return v==null?"":v.ToString(); } }catch{ return ""; } }
@@ -771,7 +771,7 @@ namespace RezaPcBridge
             while(relayRunning && connected) {
                 try {
                     using(WebClient wc=new WebClient()) {
-                        wc.Headers["X-Bridge-Code"]=connectCode; wc.Headers["X-Bridge-Id"]=bridgeId; wc.Headers["User-Agent"]="RezaPcBridge/1.2.8";
+                        wc.Headers["X-Bridge-Code"]=connectCode; wc.Headers["X-Bridge-Id"]=bridgeId; wc.Headers["User-Agent"]="RezaPcBridge/1.2.9";
                         string json=wc.DownloadString(baseUrl+"/bridge/poll?id="+Uri.EscapeDataString(bridgeId)); lastRelayError="";
                         if(!string.IsNullOrWhiteSpace(json) && json.Trim()!="null") {
                             // minimal JSON fields: id, path, query, bodyBase64
@@ -780,7 +780,7 @@ namespace RezaPcBridge
                             int st; string tp; byte[] result;
                             if(!AcceptSession("Relay")){ st=403; tp="text/plain"; result=Encoding.UTF8.GetBytes("rejected by Reza"); }
                             else result=Dispatch(path,query,string.IsNullOrEmpty(b64)?null:Convert.FromBase64String(b64),out st,out tp);
-                            using(WebClient up=new WebClient()){ up.Headers["X-Bridge-Code"]=connectCode; up.Headers["X-Bridge-Id"]=bridgeId; up.Headers["Content-Type"]=tp; up.Headers["User-Agent"]="RezaPcBridge/1.2.8"; up.UploadData(baseUrl+"/bridge/result?id="+Uri.EscapeDataString(bridgeId)+"&req="+Uri.EscapeDataString(reqId)+"&status="+st,"POST",result); }
+                            using(WebClient up=new WebClient()){ up.Headers["X-Bridge-Code"]=connectCode; up.Headers["X-Bridge-Id"]=bridgeId; up.Headers["Content-Type"]=tp; up.Headers["User-Agent"]="RezaPcBridge/1.2.9"; up.UploadData(baseUrl+"/bridge/result?id="+Uri.EscapeDataString(bridgeId)+"&req="+Uri.EscapeDataString(reqId)+"&status="+st,"POST",result); }
                         }
                     }
                 } catch(WebException wex) {
